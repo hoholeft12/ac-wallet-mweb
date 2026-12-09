@@ -513,7 +513,8 @@ export default {
 
     onAction(a) {
       if (this.needLogin()) return
-      showToast(`${a.label} · ${this.$t('common.comingSoon')}`)
+      const routes = { send: '/send', receive: '/receive', history: '/history' }
+      if (routes[a.key]) this.$router.push(routes[a.key])
     },
 
     toggleSearch() {

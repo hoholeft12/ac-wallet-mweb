@@ -26,6 +26,20 @@ export const getTradeSettings = (params, config = {}) =>
   request({ url: '/trade/setting', method: 'GET', params, ...config })
 
 /**
+ * 更新交易预设（需登录）
+ * PUT /trade/setting/:chain/:address
+ */
+export const updateTradeSetting = (chain, address, data, config = {}) =>
+  request({ url: `/trade/setting/${chain}/${address}`, method: 'PUT', data, ...config })
+
+/**
+ * 按 ID 更新交易预设（需登录）
+ * PATCH /trade/setting/:id
+ */
+export const patchTradeSetting = (id, data, config = {}) =>
+  request({ url: `/trade/setting/${id}`, method: 'PATCH', data, ...config })
+
+/**
  * 询价（需登录）
  * params: { chain, type(0~3), payer, token_in, token_out, amount_in(最小单位), slippage_bps?, priority_fee? }
  * data: { id, token_in_decimals, token_out_decimals, amount_in, estimated_amount_out, amount_out_min,

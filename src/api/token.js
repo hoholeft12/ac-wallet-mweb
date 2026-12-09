@@ -51,3 +51,7 @@ export const addTokenFavorite = (chain, address, config = {}) =>
 /** 取消收藏（需登录） */
 export const removeTokenFavorite = (chain, address, config = {}) =>
   request({ url: `/user/token-favorite/${chain}/${address}`, method: 'DELETE', ...config })
+
+/** 强制刷新安全检测（无需登录），不缓存，返回 security 对象 */
+export const forceUpdateTokenSecurity = (chain, address, config = {}) =>
+  request({ url: `${tokenPath(chain, address)}/security/force-update`, method: 'GET', ...config })

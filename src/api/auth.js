@@ -21,6 +21,25 @@ export const loginExists = (params, config = {}) =>
 export const sendVerifyCode = (email, source = 'login', config = {}) =>
   request({ url: '/common/send_verify', method: 'POST', data: { email, source, language: 'zh-CN' }, ...config })
 
+/** 校验邮箱验证码（不消耗验证码），data: { email, source, verify_code } */
+export const checkVerifyCode = (data, config = {}) =>
+  request({ url: '/common/check_verify', method: 'POST', data, ...config })
+
+/** 邮箱注册，成功后写入 token；data: { email, password, verify_code, wallet_name?, referral_code?, challenge?, access_code?, envelop_no? } */
+export const registerEmail = async (data, config = {}) => {
+  const res = await request({ url: '/user/register', method: 'POST', data, ...config })
+  if (res && res.ok && res.data && res.data.token) setToken(res.data.token)
+  return res
+}
+
+/** 忘记密码重置登录密码；data: { email, password, verify_code?, google_code?, challenge? } */
+export const forgetPassword = (data, config = {}) =>
+  request({ url: '/user/forget_password', method: 'POST', data, ...config })
+
+/** 验证 6 位安全密码或生物识别票据；data: { password?, security_ticket? } */
+export const verifySecurityPassword = (data, config = {}) =>
+  request({ url: '/user/security-password/verify', method: 'POST', data, ...config })
+
 /** 快速创建 UID + 托管钱包（不绑邮箱、无密码），成功后写入 token */
 export const quickRegister = async (data = {}, config = {}) => {
   const res = await request({ url: '/user/register/quick', method: 'POST', data, ...config })

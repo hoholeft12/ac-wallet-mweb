@@ -43,7 +43,7 @@
           <template v-else>{{ $t('auth.connectWallet') }}</template>
         </button>
         <p class="page-login__legal">
-          {{ $t('auth.legalPrefix') }}<span>{{ $t('auth.userAgreement') }}</span>{{ $t('auth.legalAnd') }}<span>{{ $t('auth.privacyPolicy') }}</span>
+          {{ $t('auth.legalPrefix') }}<button class="page-login__legal-link" type="button" @click="openLegal('terms')">{{ $t('auth.userAgreement') }}</button>{{ $t('auth.legalAnd') }}<button class="page-login__legal-link" type="button" @click="openLegal('privacy')">{{ $t('auth.privacyPolicy') }}</button>
         </p>
       </footer>
     </template>
@@ -102,9 +102,193 @@
             </svg>
           </label>
 
+          <div v-if="emailStep === 1" class="page-login__form-meta">
+            <span />
+            <button class="page-login__link" type="button" @click="enterForgot">
+              {{ $t('auth.forgotLink') }}
+            </button>
+          </div>
+
           <button class="page-login__pill page-login__pill--primary page-login__submit" type="submit" :disabled="!!busy || !canEmailSubmit">
             <van-loading v-if="busy === 'email'" size="20" color="#fff" />
             <template v-else>{{ emailStep === 0 ? $t('auth.nextStep') : $t('auth.loginBtn') }}</template>
+          </button>
+        </form>
+      </section>
+    </template>
+
+    <!-- Step 2b · Email Register -->
+    <template v-else-if="step === 'register'">
+      <header class="page-login__bar">
+        <button class="page-login__icon-btn" type="button" :aria-label="$t('common.back')" @click="step = 'email'">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+        </button>
+      </header>
+
+      <section class="page-login__body">
+        <h1 class="page-login__title">{{ $t('auth.emailRegisterTitle') }}</h1>
+        <p class="page-login__desc">{{ tr('auth.emailLoginSubtitle') }}</p>
+
+        <form class="page-login__form" @submit.prevent="onRegisterSubmit">
+          <label class="page-login__field">
+            <input
+              v-model.trim="email"
+              type="email"
+              inputmode="email"
+              autocomplete="username"
+              :placeholder="$t('auth.emailPlaceholder')"
+              :disabled="!!busy"
+            />
+          </label>
+
+          <label class="page-login__field">
+            <input
+              v-model.trim="regCode"
+              type="text"
+              inputmode="numeric"
+              maxlength="6"
+              autocomplete="one-time-code"
+              :placeholder="$t('auth.verifyCodePlaceholder')"
+              :disabled="!!busy"
+            />
+            <button
+              class="page-login__code-btn"
+              type="button"
+              :disabled="cooldown > 0 || sending || !emailValid"
+              @click="sendCodeFor('register')"
+            >{{ cooldown > 0 ? `${cooldown}s` : $t('auth.sendCode') }}</button>
+          </label>
+
+          <label class="page-login__field">
+            <input
+              v-model="regPassword"
+              :type="showRegPassword ? 'text' : 'password'"
+              autocomplete="new-password"
+              :placeholder="$t('auth.passwordPlaceholder')"
+              :disabled="!!busy"
+            />
+            <svg
+              class="page-login__eye"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              @click.prevent="showRegPassword = !showRegPassword"
+            >
+              <template v-if="showRegPassword">
+                <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
+                <circle cx="12" cy="12" r="3" />
+              </template>
+              <path
+                v-else
+                d="M3 3l18 18M10.6 5.7A9.6 9.6 0 0112 5.5c6.4 0 10 6.5 10 6.5a17 17 0 01-3.2 3.9M6.4 7.4A17 17 0 002 12s3.6 6.5 10 6.5c1.5 0 2.9-.4 4.1-.9"
+              />
+            </svg>
+          </label>
+
+          <label class="page-login__field">
+            <input
+              v-model="regConfirmPassword"
+              :type="showRegPassword ? 'text' : 'password'"
+              autocomplete="new-password"
+              :placeholder="$t('auth.confirmPasswordPlaceholder')"
+              :disabled="!!busy"
+            />
+          </label>
+
+          <button class="page-login__pill page-login__pill--primary page-login__submit" type="submit" :disabled="!!busy || !canRegisterSubmit">
+            <van-loading v-if="busy === 'register'" size="20" color="#fff" />
+            <template v-else>{{ $t('auth.registerBtn') }}</template>
+          </button>
+        </form>
+      </section>
+    </template>
+
+    <!-- Step 2c · Forgot Password -->
+    <template v-else-if="step === 'forgot'">
+      <header class="page-login__bar">
+        <button class="page-login__icon-btn" type="button" :aria-label="$t('common.back')" @click="step = 'email'">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+        </button>
+      </header>
+
+      <section class="page-login__body">
+        <h1 class="page-login__title">{{ $t('auth.forgotTitle') }}</h1>
+
+        <form class="page-login__form" @submit.prevent="onForgotSubmit">
+          <label class="page-login__field">
+            <input
+              v-model.trim="email"
+              type="email"
+              inputmode="email"
+              autocomplete="username"
+              :placeholder="$t('auth.emailPlaceholder')"
+              :disabled="!!busy"
+            />
+          </label>
+
+          <label class="page-login__field">
+            <input
+              v-model.trim="forgotCode"
+              type="text"
+              inputmode="numeric"
+              maxlength="6"
+              autocomplete="one-time-code"
+              :placeholder="$t('auth.verifyCodePlaceholder')"
+              :disabled="!!busy"
+            />
+            <button
+              class="page-login__code-btn"
+              type="button"
+              :disabled="cooldown > 0 || sending || !emailValid"
+              @click="sendCodeFor('forget_password')"
+            >{{ cooldown > 0 ? `${cooldown}s` : $t('auth.sendCode') }}</button>
+          </label>
+
+          <label class="page-login__field">
+            <input
+              v-model="forgotPassword"
+              :type="showForgotPassword ? 'text' : 'password'"
+              autocomplete="new-password"
+              :placeholder="$t('auth.newPasswordPlaceholder')"
+              :disabled="!!busy"
+            />
+            <svg
+              class="page-login__eye"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              @click.prevent="showForgotPassword = !showForgotPassword"
+            >
+              <template v-if="showForgotPassword">
+                <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
+                <circle cx="12" cy="12" r="3" />
+              </template>
+              <path
+                v-else
+                d="M3 3l18 18M10.6 5.7A9.6 9.6 0 0112 5.5c6.4 0 10 6.5 10 6.5a17 17 0 01-3.2 3.9M6.4 7.4A17 17 0 002 12s3.6 6.5 10 6.5c1.5 0 2.9-.4 4.1-.9"
+              />
+            </svg>
+          </label>
+
+          <label class="page-login__field">
+            <input
+              v-model="forgotConfirmPassword"
+              :type="showForgotPassword ? 'text' : 'password'"
+              autocomplete="new-password"
+              :placeholder="$t('auth.confirmPasswordPlaceholder')"
+              :disabled="!!busy"
+            />
+          </label>
+
+          <button class="page-login__pill page-login__pill--primary page-login__submit" type="submit" :disabled="!!busy || !canForgotSubmit">
+            <van-loading v-if="busy === 'forgot'" size="20" color="#fff" />
+            <template v-else>{{ $t('auth.resetPasswordBtn') }}</template>
           </button>
         </form>
       </section>
@@ -185,14 +369,39 @@
       teleport="body"
       @select="onLangSelect"
     />
+
+    <van-popup
+      v-model:show="showLegal"
+      position="bottom"
+      round
+      closeable
+      teleport="body"
+      class="page-login__legal-popup"
+    >
+      <div class="page-login__legal-sheet">
+        <h2 class="page-login__legal-title">{{ legalTitle }}</h2>
+        <div class="page-login__legal-body">
+          <p v-for="(item, idx) in legalParagraphs" :key="idx">{{ item }}</p>
+        </div>
+      </div>
+    </van-popup>
   </div>
 </template>
 
 <script>
-import { ActionSheet, showToast } from 'vant'
+import { ActionSheet, Popup, showToast } from 'vant'
 import request, { setToken } from '@/utils/request'
 import { resetHomePopupSessions } from '@/utils/homePopups'
-import { errorMessage, isTwoFactorRequired, login, loginExists, quickRegister, sendVerifyCode } from '@/api/auth'
+import {
+  errorMessage,
+  forgetPassword as resetPasswordApi,
+  isTwoFactorRequired,
+  login,
+  loginExists,
+  quickRegister,
+  registerEmail,
+  sendVerifyCode
+} from '@/api/auth'
 import brandMark from '@/assets/images/auth/brand_mark.svg'
 import heroImg from '@/assets/images/auth/welcome_hero_dark.png'
 
@@ -240,27 +449,71 @@ function walletProductName(eth) {
   return ''
 }
 
+const LEGAL_DOCS = {
+  terms: {
+    zh: [
+      '欢迎使用 AstraCore。注册或使用 AstraCore 服务即表示您同意遵守本用户协议及相关业务规则。',
+      '1. 账户与安全：您应妥善保管登录密码、邮箱验证码、谷歌验证器及钱包助记词，因保管不当导致的资产损失由您自行承担。',
+      '2. 链上交易风险：数字资产价格波动较大，链上交易一经确认不可撤销。请您在交易、闪兑、划转前充分确认网络与地址信息。',
+      '3. 合规使用：您承诺仅在遵守适用法律法规的前提下使用本平台，不从事任何违法违规或侵害他人合法权益的活动。'
+    ],
+    en: [
+      'Welcome to AstraCore. By creating an account or using AstraCore services, you agree to be bound by these Terms of Service.',
+      '1. Account Security: You are solely responsible for safeguarding your login password, verification codes, 2FA credentials, and wallet recovery phrases.',
+      '2. On-Chain Risks: Digital asset prices are volatile and blockchain transactions are irreversible once confirmed. Always verify network and address details before confirming.',
+      '3. Compliance: You agree to use AstraCore in compliance with all applicable laws and regulations and refrain from any unlawful or abusive activities.'
+    ]
+  },
+  privacy: {
+    zh: [
+      'AstraCore 重视您的隐私保护，本隐私政策说明我们如何收集、使用和保护您的信息。',
+      '1. 信息收集：我们仅收集提供账户登录、风控安全及钱包服务所需的必要信息（如邮箱地址、设备标识及登录日志）。',
+      '2. 数据安全：我们采用加密传输、访问控制及安全审计等措施保护您的数据，不会向无关第三方出售您的个人信息。',
+      '3. 您的权利：您可在安全中心查看登录记录、修改绑定信息或按指引申请注销账户。'
+    ],
+    en: [
+      'AstraCore respects your privacy. This Privacy Policy explains how we collect, use, and protect your information.',
+      '1. Data Collection: We collect only the information necessary to provide authentication, security protection, and wallet services (such as email address, device ID, and login logs).',
+      '2. Data Protection: We apply encrypted transmission and strict access controls to protect your data and never sell your personal information to third parties.',
+      '3. Your Rights: You may review login activity, update account details, or request account deletion in Security Center.'
+    ]
+  }
+}
+
 export default {
   name: 'Login',
-  components: { [ActionSheet.name]: ActionSheet },
+  components: {
+    [ActionSheet.name]: ActionSheet,
+    [Popup.name]: Popup
+  },
   data() {
     return {
       brandMark,
       heroImg,
-      step: 'welcome', // welcome | email | twofa
+      step: 'welcome', // welcome | email | register | forgot | twofa
       emailStep: 0, // 0 = email only, 1 = password revealed (after /user/login/exists)
       email: '',
       password: '',
       showPassword: false,
+      regCode: '',
+      regPassword: '',
+      regConfirmPassword: '',
+      showRegPassword: false,
+      forgotCode: '',
+      forgotPassword: '',
+      forgotConfirmPassword: '',
+      showForgotPassword: false,
       code: '',
       otpFocus: false,
       twoFactor: null, // { otp, totp, force_otp } from HTTP 428
       twoFactorMethod: 'otp',
-      busy: '', // '' | create | wallet | email | verify
+      busy: '', // '' | create | wallet | email | register | forgot | verify
       sending: false,
       cooldown: 0,
       timer: null,
-      showLang: false
+      showLang: false,
+      showLegal: false,
+      legalType: 'terms'
     }
   },
   computed: {
@@ -270,6 +523,19 @@ export default {
     canEmailSubmit() {
       if (!this.emailValid) return false
       return this.emailStep === 0 || !!this.password
+    },
+    canRegisterSubmit() {
+      return this.emailValid && this.regCode.length === 6 && !!this.regPassword && !!this.regConfirmPassword
+    },
+    canForgotSubmit() {
+      return this.emailValid && this.forgotCode.length === 6 && !!this.forgotPassword && !!this.forgotConfirmPassword
+    },
+    legalTitle() {
+      return this.legalType === 'privacy' ? this.$t('auth.privacyPolicy') : this.$t('auth.userAgreement')
+    },
+    legalParagraphs() {
+      const doc = LEGAL_DOCS[this.legalType] || LEGAL_DOCS.terms
+      return doc[this.$i18n.locale] || doc.zh
     },
     canSwitchMethod() {
       const f = this.twoFactor
@@ -306,6 +572,11 @@ export default {
 
     onLangSelect(item) {
       this.$setLocale(item.value)
+    },
+
+    openLegal(type) {
+      this.legalType = type
+      this.showLegal = true
     },
 
     onLoggedIn(message) {
@@ -393,8 +664,103 @@ export default {
       this.busy = 'email'
       try {
         const res = await loginExists({ method: 'password', credential: this.email.toLowerCase() }, { silent: true })
-        if (res && res.ok === false) return showToast((res.error && res.error.message) || this.tr('auth.loginFailed'))
+        if (res && res.ok === false) {
+          if (res.error && res.error.reason === 'account.not_exists') {
+            this.enterRegister()
+            return
+          }
+          return showToast((res.error && res.error.message) || this.tr('auth.loginFailed'))
+        }
         this.emailStep = 1
+        this.$nextTick(() => this.$refs.password && this.$refs.password.focus())
+      } catch (err) {
+        const reason = err && err.response && err.response.data && err.response.data.error && err.response.data.error.reason
+        if (reason === 'account.not_exists') {
+          this.enterRegister()
+          return
+        }
+        showToast(errorMessage(err, this.tr('auth.loginFailed')))
+      } finally {
+        this.busy = ''
+      }
+    },
+
+    enterRegister() {
+      this.regCode = ''
+      this.regPassword = ''
+      this.regConfirmPassword = ''
+      this.showRegPassword = false
+      this.step = 'register'
+    },
+
+    enterForgot() {
+      this.forgotCode = ''
+      this.forgotPassword = ''
+      this.forgotConfirmPassword = ''
+      this.showForgotPassword = false
+      this.step = 'forgot'
+    },
+
+    async sendCodeFor(source) {
+      if (this.cooldown > 0 || this.sending || !this.emailValid) return
+      this.sending = true
+      try {
+        const res = await sendVerifyCode(this.email.toLowerCase(), source, { silent: true })
+        if (res && res.ok === false) return showToast((res.error && res.error.message) || this.tr('auth.sendFailed'))
+        showToast(this.tr('auth.codeSent'))
+        this.startCooldown()
+      } catch (err) {
+        showToast(errorMessage(err, this.tr('auth.sendFailed')))
+      } finally {
+        this.sending = false
+      }
+    },
+
+    async onRegisterSubmit() {
+      if (this.busy || !this.canRegisterSubmit) return
+      if (this.regPassword.length < 8) return showToast(this.$t('auth.passwordTooShort'))
+      if (this.regPassword !== this.regConfirmPassword) return showToast(this.$t('auth.passwordMismatch'))
+      this.busy = 'register'
+      try {
+        const res = await registerEmail(
+          {
+            email: this.email.toLowerCase(),
+            password: this.regPassword,
+            verify_code: this.regCode,
+            wallet_name: DEFAULT_WALLET_NAME
+          },
+          { silent: true }
+        )
+        if (res && res.ok) return this.onLoggedIn(this.$t('auth.registerSuccess'))
+        showToast((res && res.error && res.error.message) || this.tr('auth.loginFailed'))
+      } catch (err) {
+        showToast(errorMessage(err, this.tr('auth.loginFailed')))
+      } finally {
+        this.busy = ''
+      }
+    },
+
+    async onForgotSubmit() {
+      if (this.busy || !this.canForgotSubmit) return
+      if (this.forgotPassword.length < 8) return showToast(this.$t('auth.passwordTooShort'))
+      if (this.forgotPassword !== this.forgotConfirmPassword) return showToast(this.$t('auth.passwordMismatch'))
+      this.busy = 'forgot'
+      try {
+        const res = await resetPasswordApi(
+          {
+            email: this.email.toLowerCase(),
+            password: this.forgotPassword,
+            verify_code: this.forgotCode
+          },
+          { silent: true }
+        )
+        if (res && res.ok === false) {
+          return showToast((res.error && res.error.message) || this.tr('auth.loginFailed'))
+        }
+        showToast(this.$t('auth.resetSuccess'))
+        this.password = ''
+        this.emailStep = 1
+        this.step = 'email'
         this.$nextTick(() => this.$refs.password && this.$refs.password.focus())
       } catch (err) {
         showToast(errorMessage(err, this.tr('auth.loginFailed')))
@@ -647,6 +1013,16 @@ export default {
     text-align: center;
     color: var(--text-tertiary);
   }
+  &__legal-link {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: inherit;
+    font-weight: inherit;
+    line-height: inherit;
+    color: var(--accent);
+    text-decoration: underline;
+  }
 
   // ---- Step 2 / 3 · forms ----
   &__body {
@@ -769,6 +1145,55 @@ export default {
 
     &:disabled {
       color: var(--text-tertiary);
+    }
+  }
+  &__form-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: -8px;
+    margin-bottom: 16px;
+  }
+  &__code-btn {
+    flex-shrink: 0;
+    padding: 0 0 0 20px;
+    border: 0;
+    background: transparent;
+    font-size: 26px;
+    font-weight: 500;
+    color: var(--accent);
+
+    &:disabled {
+      color: var(--text-tertiary);
+    }
+  }
+  &__legal-popup {
+    background: var(--bg-card, #16181d);
+    color: var(--text-primary, #fff);
+  }
+  &__legal-sheet {
+    max-height: 70vh;
+    padding: 40px 36px calc(40px + var(--safe-bottom));
+    overflow-y: auto;
+  }
+  &__legal-title {
+    margin: 0 0 24px;
+    padding-right: 48px;
+    font-size: 34px;
+    font-weight: 600;
+    line-height: 44px;
+    color: var(--text-primary, #fff);
+  }
+  &__legal-body {
+    p {
+      margin: 0 0 20px;
+      font-size: 26px;
+      line-height: 40px;
+      color: var(--text-secondary, #b3b9c4);
+
+      &:last-child {
+        margin-bottom: 0;
+      }
     }
   }
 }

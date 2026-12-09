@@ -10,13 +10,14 @@
     <home-board-panel ref="board" :sticky-top="96" @token="$emit('token', $event)" />
 
     <signal-preview-sheet v-model:show="sheetShow" :type="sheetType" @token="onSheetToken" />
+    <us-stocks-sheet v-model:show="usStocksShow" />
   </section>
 </template>
 
 <script>
-import { showToast } from 'vant'
 import HomeBoardPanel from '@/components/home/HomeBoardPanel.vue'
 import SignalPreviewSheet from './SignalPreviewSheet.vue'
+import UsStocksSheet from './UsStocksSheet.vue'
 
 const ICONS = {
   resonance:
@@ -29,12 +30,13 @@ const ICONS = {
 
 export default {
   name: 'SignalMarketPanel',
-  components: { HomeBoardPanel, SignalPreviewSheet },
+  components: { HomeBoardPanel, SignalPreviewSheet, UsStocksSheet },
   emits: ['token'],
   data() {
     return {
       sheetShow: false,
-      sheetType: 'resonance'
+      sheetType: 'resonance',
+      usStocksShow: false
     }
   },
   computed: {
@@ -49,7 +51,7 @@ export default {
   methods: {
     onEntry(e) {
       if (e.key === 'stock') {
-        showToast(this.$t('common.comingSoon'))
+        this.usStocksShow = true
         return
       }
       this.sheetType = e.key

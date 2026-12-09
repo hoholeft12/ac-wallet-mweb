@@ -123,6 +123,22 @@
           :address="address"
           :liquidity="detail.liquidity"
         />
+        <div v-if="visited.orders" v-show="activeTab === 'orders'">
+          <div v-if="!loggedIn" class="page-trade__guest">
+            <p class="page-trade__guest-text">{{ $t('common.loginFirst') }}</p>
+            <button class="page-trade__guest-btn" @click="goLogin">{{ $t('common.login') }}</button>
+          </div>
+          <trade-order-list v-else :key="`o-${address}`" :token="address" />
+        </div>
+        <token-info-panel
+          v-if="visited.info"
+          v-show="activeTab === 'info'"
+          :key="`i-${address}`"
+          :token="detail"
+          :chain="chain"
+          :address="address"
+          @refreshed="onSecurityRefreshed"
+        />
       </div>
     </template>
 
@@ -152,6 +168,8 @@ import TokenKlineChart from '@/components/token/TokenKlineChart.vue'
 import TokenTradesPanel from '@/components/token/TokenTradesPanel.vue'
 import TokenHoldersPanel from '@/components/token/TokenHoldersPanel.vue'
 import TokenPoolsPanel from '@/components/token/TokenPoolsPanel.vue'
+import TokenInfoPanel from '@/components/token/TokenInfoPanel.vue'
+import TradeOrderList from '@/components/trade/TradeOrderList.vue'
 import TradeTokenSheet from '@/components/trade/TradeTokenSheet.vue'
 import TradeQuickSheet from '@/components/trade/TradeQuickSheet.vue'
 import { getTokenDetail, getTokenFavorite, addTokenFavorite, removeTokenFavorite } from '@/api/token'
@@ -185,7 +203,16 @@ const saveLastToken = (t) => {
 
 export default {
   name: 'Trade',
-  components: { TokenKlineChart, TokenTradesPanel, TokenHoldersPanel, TokenPoolsPanel, TradeTokenSheet, TradeQuickSheet },
+  components: {
+    TokenKlineChart,
+    TokenTradesPanel,
+    TokenHoldersPanel,
+    TokenPoolsPanel,
+    TokenInfoPanel,
+    TradeOrderList,
+    TradeTokenSheet,
+    TradeQuickSheet
+  },
   data() {
     return {
       placeholder,
@@ -197,7 +224,8 @@ export default {
       livePrice: null,
       activeWindow: '24h',
       activeTab: 'trades',
-      visited: { trades: true, holders: false, pools: false },
+      visited: { trades: true, holders: false, pools: false, orders: false, info: false },
+      loggedIn: !!getToken(),
       holderTotal: null,
       favorite: false,
       favoriteBusy: false,
@@ -310,7 +338,9 @@ export default {
           key: 'holders',
           label: has(holders) ? `${this.$t('trade.tabHolders')}(${formatAmount(holders, { prefix: '' })})` : this.$t('trade.tabHolders')
         },
-        { key: 'pools', label: this.$t('trade.tabPools') }
+        { key: 'pools', label: this.$t('trade.tabPools') },
+        { key: 'orders', label: this.$t('trade.tabOrders') },
+        { key: 'info', label: this.$t('trade.tabInfo') }
       ]
     }
   },
@@ -354,7 +384,8 @@ export default {
       this.livePrice = null
       this.activeWindow = '24h'
       this.activeTab = 'trades'
-      this.visited = { trades: true, holders: false, pools: false }
+      this.visited = { trades: true, holders: false, pools: false, orders: false, info: false }
+      this.loggedIn = !!getToken()
       this.holderTotal = null
       this.favorite = false
       this.quickShow = false
@@ -431,6 +462,15 @@ export default {
     switchTab(key) {
       this.activeTab = key
       this.visited[key] = true
+      if (key === 'orders') this.loggedIn = !!getToken()
+    },
+    goLogin() {
+      this.$router.push({ path: '/login', query: { redirect: this.$route.fullPath } })
+    },
+    onSecurityRefreshed(security) {
+      if (this.detail && security) {
+        this.detail = { ...this.detail, security }
+      }
     },
     switchToken(t) {
       if (!t || !t.chain || !t.address) return
@@ -594,6 +634,31 @@ $action-gap: 12px;
   }
   &__panels {
     min-height: 600px;
+  }
+  &__guest {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 96px 32px;
+  }
+  &__guest-text {
+    margin: 0 0 28px;
+    font-size: 26px;
+    color: var(--text-tertiary);
+  }
+  &__guest-btn {
+    height: 76px;
+    padding: 0 56px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--accent);
+    font-size: 26px;
+    font-weight: 600;
+    color: #111;
+    &:active {
+      opacity: 0.85;
+    }
   }
 }
 

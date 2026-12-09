@@ -23,6 +23,9 @@
         <div class="quick-sheet__price-value">{{ priceText }}</div>
         <div class="quick-sheet__price-change" :class="changeTrend">{{ changeText }}</div>
       </div>
+      <span class="quick-sheet__preset" @click="presetShow = true">
+        {{ slippageText }}
+      </span>
       <span class="quick-sheet__close" @click="close">
         <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
           <path d="M6 6l12 12M18 6L6 18" />
@@ -106,12 +109,27 @@
       :title="isBuy ? $t('trade.payWith') : $t('trade.receiveWith')"
       @select="onPaySelect"
     />
+
+    <trade-preset-sheet
+      v-model:show="presetShow"
+      :chain="chain"
+      :address="currentWallet"
+      @saved="onPresetSaved"
+    />
+
+    <security-password-sheet
+      v-model:show="secPwdShow"
+      :loading="submitting"
+      @confirm="onSecurityPasswordConfirm"
+    />
   </van-popup>
 </template>
 
 <script>
 import { ActionSheet, showConfirmDialog, showToast } from 'vant'
 import placeholder from '@/assets/images/home/token_placeholder_dark.svg'
+import TradePresetSheet from '@/components/trade/TradePresetSheet.vue'
+import SecurityPasswordSheet from '@/components/common/SecurityPasswordSheet.vue'
 import { createTradeOrder, getGasPrice, getNativeCoinInfo, getTradeQuote, getUserBalances, ORDER_TYPE } from '@/api/trade'
 import { getToken } from '@/utils/request'
 import { chainIcon } from '@/utils/chain'
@@ -140,10 +158,39 @@ const LOCAL = {
 
 const has = (v) => v !== null && v !== undefined && v !== ''
 
+const PRESET_STORAGE_KEY = 'ac_trade_preset'
+
+const readPreset = () => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PRESET_STORAGE_KEY) || 'null')
+    if (!raw || typeof raw !== 'object') return { slippage: DEFAULT_SLIPPAGE_BPS / 100, mev: false, priorityFee: 0 }
+    return {
+      slippage: Number(raw.slippage) > 0 ? Number(raw.slippage) : DEFAULT_SLIPPAGE_BPS / 100,
+      mev: Boolean(raw.mev),
+      priorityFee: [0, 1, 2].includes(Number(raw.priorityFee)) ? Number(raw.priorityFee) : 0
+    }
+  } catch (e) {
+    return { slippage: DEFAULT_SLIPPAGE_BPS / 100, mev: false, priorityFee: 0 }
+  }
+}
+
+const isSecurityPwdError = (err) => {
+  const code = String((err && err.code) || '').toLowerCase()
+  const msg = String((err && err.message) || '').toLowerCase()
+  return (
+    code.includes('security_password') ||
+    code.includes('security_ticket') ||
+    code.includes('password') ||
+    msg.includes('security_password') ||
+    msg.includes('security password') ||
+    msg.includes('安全密码')
+  )
+}
+
 /** Flutter TokenQuickTradeSheet: market buy / sell of the detail token against the chain's stables / native */
 export default {
   name: 'TradeQuickSheet',
-  components: { [ActionSheet.name]: ActionSheet },
+  components: { [ActionSheet.name]: ActionSheet, TradePresetSheet, SecurityPasswordSheet },
   props: {
     show: { type: Boolean, default: false },
     chain: { type: String, required: true },
@@ -172,6 +219,10 @@ export default {
       balances: null,
       gasGwei: '',
       paySheet: false,
+      presetShow: false,
+      secPwdShow: false,
+      pendingOrder: null,
+      preset: readPreset(),
       submitting: false,
       loggedIn: !!getToken(),
       quoteSeq: 0,
@@ -244,8 +295,15 @@ export default {
     feeBps() {
       return this.quote && has(this.quote.platform_fee_bps) ? Number(this.quote.platform_fee_bps) : platformFeeBps(this.chain)
     },
+    presetSlippageBps() {
+      const s = Number(this.preset && this.preset.slippage)
+      return s > 0 ? Math.round(s * 100) : DEFAULT_SLIPPAGE_BPS
+    },
     slippageBps() {
-      return this.quote && has(this.quote.slippage_bps) ? Number(this.quote.slippage_bps) : DEFAULT_SLIPPAGE_BPS
+      return this.quote && has(this.quote.slippage_bps) ? Number(this.quote.slippage_bps) : this.presetSlippageBps
+    },
+    currentWallet() {
+      return walletFor(this.wallets, this.chain) || ''
     },
     slippageText() {
       return `${this.slippageBps / 100}%`
@@ -305,7 +363,7 @@ export default {
       return `${this.chain}:${this.address}`
     },
     quoteKey() {
-      return [this.pairKey, this.isBuy, this.payAsset && this.payAsset.address, this.amount].join('|')
+      return [this.pairKey, this.isBuy, this.payAsset && this.payAsset.address, this.amount, this.presetSlippageBps].join('|')
     }
   },
   watch: {
@@ -328,10 +386,14 @@ export default {
     onOpen() {
       this.isBuy = this.side !== 'sell'
       this.loggedIn = !!getToken()
+      this.preset = readPreset()
       this.resetForm()
       if (!this.natives.length) this.loadNatives()
       this.loadGas()
       this.loadAccount()
+    },
+    onPresetSaved(preset) {
+      this.preset = preset || readPreset()
     },
     close() {
       this.$emit('update:show', false)
@@ -445,7 +507,8 @@ export default {
             token_in: this.inAsset.address,
             token_out: this.outAsset.address,
             amount_in: toBaseUnits(this.amount, this.inDecimals),
-            slippage_bps: DEFAULT_SLIPPAGE_BPS
+            slippage_bps: this.presetSlippageBps,
+            priority_fee: this.preset ? this.preset.priorityFee : 0
           },
           { silent: true }
         )
@@ -495,30 +558,54 @@ export default {
       } catch (err) {
         return
       }
+      const payload = {
+        chain: this.chain,
+        type: this.isBuy ? ORDER_TYPE.BUY_MARKET : ORDER_TYPE.SELL_MARKET,
+        from,
+        input_mint: this.inAsset.address,
+        output_mint: this.outAsset.address,
+        input_amount: this.amount,
+        trigger_price: String(this.token.price || '0'),
+        sell_all: this.sellAll
+      }
+      await this.executeOrder(payload)
+    },
+    async executeOrder(payload) {
       this.submitting = true
       try {
-        const res = await createTradeOrder({
-          chain: this.chain,
-          type: this.isBuy ? ORDER_TYPE.BUY_MARKET : ORDER_TYPE.SELL_MARKET,
-          from,
-          input_mint: this.inAsset.address,
-          output_mint: this.outAsset.address,
-          input_amount: this.amount,
-          trigger_price: String(this.token.price || '0'),
-          sell_all: this.sellAll
-        })
+        const res = await createTradeOrder(payload, { silent: true })
         if (res && res.ok) {
+          this.secPwdShow = false
+          this.pendingOrder = null
           showToast(this.$t('trade.orderSubmitted'))
           this.$emit('success', res.data)
           this.resetForm()
           this.close()
           this.loadAccount()
+          return
         }
+        const err = res && res.error
+        if (err && isSecurityPwdError(err)) {
+          this.pendingOrder = payload
+          this.secPwdShow = true
+          return
+        }
+        showToast((err && err.message) || this.$t('common.retry'))
       } catch (err) {
-        // request.js already toasts (incl. security password required)
+        const bodyErr = err && err.response && err.response.data && err.response.data.error
+        if (bodyErr && isSecurityPwdError(bodyErr)) {
+          this.pendingOrder = payload
+          this.secPwdShow = true
+          return
+        }
+        showToast((bodyErr && bodyErr.message) || this.$t('common.retry'))
       } finally {
         this.submitting = false
       }
+    },
+    async onSecurityPasswordConfirm(password) {
+      if (!this.pendingOrder) return
+      await this.executeOrder({ ...this.pendingOrder, security_password: password })
     },
     onLogoError(e) {
       if (e.target.src !== placeholder) e.target.src = placeholder
@@ -602,6 +689,18 @@ export default {
   &__price-change {
     font-size: 22px;
     line-height: 30px;
+  }
+  &__preset {
+    flex: none;
+    margin-left: 16px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: var(--bg-elevated);
+    font-size: 20px;
+    color: var(--text-secondary);
+    &:active {
+      opacity: 0.8;
+    }
   }
   &__close {
     display: flex;

@@ -49,7 +49,7 @@
           <scan-icon :name="listening ? 'pause' : 'play'" class="scan__listen-icon" />
         </div>
         <div class="scan__preset" @click="onPreset">
-          <span>P1</span><i /><b>{{ lt('notSet') }}</b>
+          <span>P1</span><i /><b>{{ presetLabel }}</b>
         </div>
       </div>
     </div>
@@ -140,6 +140,8 @@
         <button class="scan-sheet__confirm" type="button" :disabled="!picked.length" @click="confirmPlatforms">{{ $t('common.confirm') }}</button>
       </div>
     </van-popup>
+
+    <trade-preset-sheet v-model:show="presetShow" :chain="chain || 'bsc'" @saved="onPresetSaved" />
   </section>
 </template>
 
@@ -147,15 +149,37 @@
 import { showToast } from 'vant'
 import ScanTokenCard from './ScanTokenCard.vue'
 import ScanIcon from './ScanIcon.vue'
+import TradePresetSheet from '@/components/trade/TradePresetSheet.vue'
 import { getGlobalConfig, getMemeBoard, MEME_TABS } from '@/api/scan'
 import { chainIcon, chainLabel } from '@/utils/chain'
 import { copyText } from '@/utils/clipboard'
 import { tokenKey } from '@/utils/scan'
+import wsClient from '@/utils/ws'
 
 const PAGE_SIZE = 20
 const MAX_LIVE = 100
+const WS_IDLE_FALLBACK_MS = 12000
+const PRESET_STORAGE_KEY = 'ac_trade_preset'
 const FALLBACK_CHAINS = ['anubis', 'bsc', 'robinhood', 'solana', 'base']
 const TAB_LABEL_KEYS = { newly: 'signal.newTokens', aboutFilled: 'signal.filling', filled: 'signal.migrated' }
+
+function readSavedSlippage() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PRESET_STORAGE_KEY) || 'null')
+    if (raw && Number(raw.slippage) > 0) return Number(raw.slippage)
+  } catch (e) {
+    // ignore storage errors
+  }
+  return null
+}
+
+function inTabRange(curve, tab) {
+  const n = Number(curve)
+  if (isNaN(n)) return false
+  if (tab.key === 'filled') return n >= 100
+  if (tab.key === 'aboutFilled') return n >= tab.begin && n < 100
+  return n >= tab.begin && n < tab.end
+}
 
 const LOCAL = {
   zh: {
@@ -186,7 +210,7 @@ const LOCAL = {
 
 export default {
   name: 'ScanChainPanel',
-  components: { ScanTokenCard, ScanIcon },
+  components: { ScanTokenCard, ScanIcon, TradePresetSheet },
   props: {
     /** false when the section is hidden (polling paused) */
     active: { type: Boolean, default: true }
@@ -209,9 +233,13 @@ export default {
       listening: true,
       chainPopup: false,
       platformPopup: false,
+      presetShow: false,
+      presetSlippage: readSavedSlippage(),
       picked: [],
       seq: 0,
-      timer: null
+      timer: null,
+      wsUnsubs: [],
+      wsLastMsgAt: 0
     }
   },
   computed: {
@@ -253,6 +281,13 @@ export default {
     },
     finished() {
       return this.items.length >= this.total
+    },
+    presetLabel() {
+      return this.presetSlippage ? `${this.presetSlippage}%` : this.lt('notSet')
+    },
+    wsSubscriptionKey() {
+      if (!this.active || !this.listening || !this.chain) return ''
+      return `${this.chain}|${this.activeProtocols.join(',')}`
     }
   },
   watch: {
@@ -262,14 +297,19 @@ export default {
     },
     listening() {
       this.syncTimer()
+    },
+    wsSubscriptionKey() {
+      this.syncWs()
     }
   },
   async created() {
     await this.loadConfig()
+    this.syncWs()
     this.syncTimer()
   },
   beforeUnmount() {
     clearInterval(this.timer)
+    this.clearWs()
   },
   methods: {
     tokenKey,
@@ -399,11 +439,127 @@ export default {
       clearInterval(this.timer)
       this.timer = null
       if (!this.active || !this.listening) return
-      // No WebSocket yet: poll. Newly tab changes fastest so it ticks quicker.
+      // 6s HTTP polling as fallback when WebSocket is disconnected or idle.
       this.timer = setInterval(() => {
         if (document.hidden || this.loading || this.loadingMore || this.refreshing) return
+        const wsActive = wsClient.isConnected() && Date.now() - this.wsLastMsgAt < WS_IDLE_FALLBACK_MS
+        if (wsActive && this.items.length > 0) return
         this.reload(true)
       }, 6000)
+    },
+
+    clearWs() {
+      if (this.wsUnsubs.length) {
+        this.wsUnsubs.forEach((unsub) => {
+          try {
+            unsub()
+          } catch (e) {
+            // ignore
+          }
+        })
+        this.wsUnsubs = []
+      }
+    },
+
+    syncWs() {
+      this.clearWs()
+      if (!this.active || !this.listening || !this.chain || !this.displayProtocols.length) return
+      const chain = this.chain
+      this.displayProtocols.forEach((p) => {
+        const topics = p.topics || {}
+        const createTopic = topics.pair_create || `pair_create_${p.protocol}`
+        const boardTopic = topics.meme_board || `meme_board_${chain}_${p.protocol}`
+
+        this.wsUnsubs.push(
+          wsClient.subscribe(createTopic, (payload) => {
+            this.onWsPairCreate(payload, p, chain)
+          })
+        )
+        this.wsUnsubs.push(
+          wsClient.subscribe(boardTopic, (payload) => {
+            this.onWsMemeBoard(payload, chain)
+          })
+        )
+      })
+    },
+
+    onWsPairCreate(payload, protoObj, expectedChain) {
+      if (!payload || this.chain !== expectedChain) return
+      this.wsLastMsgAt = Date.now()
+      if (this.tabKey !== 'newly') return
+      const address = payload.base_token_address || payload.address
+      if (!address) return
+      const itemChain = payload.chain || expectedChain
+      if (itemChain !== this.chain) return
+      const key = `${itemChain}:${address}`
+      if (this.items.some((t) => tokenKey(t) === key)) return
+
+      const createdAt =
+        payload.created_at ||
+        (payload.created_timestamp ? new Date(Number(payload.created_timestamp) * 1000).toISOString() : new Date().toISOString())
+      const next = {
+        chain: itemChain,
+        address,
+        symbol: payload.base_token_symbol || payload.symbol || '',
+        name: payload.base_token_name || payload.name || '',
+        decimals: payload.base_token_decimals,
+        logo_url: payload.base_token_logo_url || payload.logo_url || '',
+        total_supply: payload.base_token_total_supply || '',
+        deployer_address: payload.deployer_address || '',
+        protocol: payload.protocol || (protoObj && protoObj.protocol) || '',
+        protocol_logo_url: (protoObj && (protoObj.logo_thumb || protoObj.logo_url)) || '',
+        bonding_curve: '0',
+        market_cap: '0',
+        holder_count: 0,
+        last_price_usd: '0',
+        block_created_at: createdAt,
+        created_at: createdAt,
+        statistics: {
+          tx_count: '0',
+          total_vol: '0',
+          total_vol_usd: '0',
+          buy_vol_usd: '0',
+          sell_vol_usd: '0'
+        }
+      }
+      this.items = [next, ...this.items].slice(0, MAX_LIVE)
+      this.total = Math.max(this.total + 1, this.items.length)
+    },
+
+    onWsMemeBoard(payload, expectedChain) {
+      if (!payload || !payload.address || this.chain !== expectedChain) return
+      if (payload.chain && payload.chain !== this.chain) return
+      this.wsLastMsgAt = Date.now()
+
+      const targetAddr = String(payload.address).toLowerCase()
+      const idx = this.items.findIndex((t) => t && t.address && String(t.address).toLowerCase() === targetAddr)
+      if (idx < 0) return
+
+      const curve = payload.bonding_curve !== undefined ? payload.bonding_curve : this.items[idx].bonding_curve
+      if (payload.bonding_curve !== undefined && !inTabRange(curve, this.currentTab)) {
+        const nextList = this.items.slice()
+        nextList.splice(idx, 1)
+        this.items = nextList
+        return
+      }
+
+      const cur = this.items[idx]
+      const prevStats = cur.statistics || {}
+      const updated = {
+        ...cur,
+        bonding_curve: curve,
+        market_cap: payload.market_cap !== undefined ? payload.market_cap : cur.market_cap,
+        holder_count: payload.holders !== undefined ? payload.holders : cur.holder_count,
+        statistics: {
+          ...prevStats,
+          tx_count: payload.tx_count !== undefined ? String(payload.tx_count) : prevStats.tx_count,
+          total_vol: payload.volume !== undefined ? payload.volume : prevStats.total_vol,
+          total_vol_usd: payload.volume_usd !== undefined ? payload.volume_usd : prevStats.total_vol_usd
+        }
+      }
+      const nextList = this.items.slice()
+      nextList.splice(idx, 1, updated)
+      this.items = nextList
     },
 
     toggleListening() {
@@ -460,7 +616,12 @@ export default {
       this.$emit('trade', token)
     },
     onPreset() {
-      showToast(this.$t('common.comingSoon'))
+      this.presetShow = true
+    },
+    onPresetSaved(preset) {
+      if (preset && Number(preset.slippage) > 0) {
+        this.presetSlippage = Number(preset.slippage)
+      }
     }
   }
 }

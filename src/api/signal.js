@@ -15,3 +15,11 @@ export const getResonance = (params, config = {}) =>
  */
 export const getSmartSignal = (params, config = {}) =>
   request({ url: '/tools/signal', method: 'GET', params, ...config })
+
+/**
+ * 美股榜（无需登录）。
+ * params: { chain(all|solana|bsc), period(1m|5m|1h|6h|24h), sort_field, sort_order, offset, limit }
+ * data: { total, list }
+ */
+export const getUsStocksBoard = (params, config = {}) =>
+  request({ url: '/board/us-stocks', method: 'GET', params, ...config })

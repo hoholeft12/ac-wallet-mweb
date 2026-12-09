@@ -14,6 +14,9 @@ const routes = [
   },
   { path: '/login', name: 'Login', component: () => import('@/views/Login.vue'), meta: { title: '登录', hideTabBar: true } },
   { path: '/search', name: 'Search', component: () => import('@/views/Search.vue'), meta: { title: '搜索', hideTabBar: true } },
+  { path: '/receive', name: 'Receive', component: () => import('@/views/Receive.vue'), meta: { title: '接收', hideTabBar: true } },
+  { path: '/send', name: 'Send', component: () => import('@/views/Send.vue'), meta: { title: '发送', hideTabBar: true } },
+  { path: '/history', name: 'History', component: () => import('@/views/History.vue'), meta: { title: '历史记录', hideTabBar: true } },
   {
     path: '/token/:chain/:address',
     name: 'TokenDetail',
