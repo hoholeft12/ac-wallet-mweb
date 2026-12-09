@@ -1,0 +1,174 @@
+<template>
+  <div class="trades">
+    <div class="trades__head">
+      <span class="trades__col-a">类型/时间</span>
+      <span class="trades__col-b">价值/价格</span>
+      <span class="trades__col-c">地址</span>
+    </div>
+    <van-list
+      v-model:loading="loading"
+      v-model:error="error"
+      :finished="finished"
+      :finished-text="list.length ? '没有更多了' : ''"
+      error-text="加载失败，点击重试"
+      @load="load"
+    >
+      <div v-for="item in list" :key="item.key" class="trades__row" @click="open(item)">
+        <div class="trades__col-a">
+          <div class="trades__amount" :class="item.buy ? 'up' : 'down'">
+            <span class="trades__side" :class="item.buy ? 'is-buy' : 'is-sell'">{{ item.buy ? 'B' : 'S' }}</span>
+            {{ item.buy ? '+' : '-' }}{{ item.amount }}
+          </div>
+          <div class="trades__meta">{{ item.time }}</div>
+        </div>
+        <div class="trades__col-b">
+          <div class="trades__value">{{ item.usd }}</div>
+          <div class="trades__meta">{{ item.price }}</div>
+        </div>
+        <div class="trades__col-c">
+          <div class="trades__value">{{ item.trader }}</div>
+          <div class="trades__meta">{{ item.dex }}</div>
+        </div>
+      </div>
+    </van-list>
+    <div v-if="finished && !list.length" class="trades__empty">暂无交易活动</div>
+  </div>
+</template>
+
+<script>
+import { getTokenTransactions } from '@/api/token'
+import { formatAmount, formatPrice, formatTimeAgo, shortAddress } from '@/utils/format'
+import { dexLabel } from '@/utils/chain'
+
+const LIMIT = 20
+
+export default {
+  name: 'TokenTradesPanel',
+  props: {
+    chain: { type: String, required: true },
+    address: { type: String, required: true }
+  },
+  data() {
+    return { list: [], page: 0, loading: false, finished: false, error: false }
+  },
+  methods: {
+    async load() {
+      try {
+        const res = await getTokenTransactions(
+          this.chain,
+          this.address,
+          { offset: this.page, limit: LIMIT },
+          { silent: true }
+        )
+        if (!res || !res.ok) throw new Error('trades')
+        const rows = (res.data && res.data.list) || []
+        this.list.push(...rows.map(this.toRow))
+        this.page += 1
+        if (rows.length < LIMIT) this.finished = true
+      } catch (e) {
+        this.error = true
+      } finally {
+        this.loading = false
+      }
+    },
+    toRow(t) {
+      const type = t.tx_type || t.type
+      return {
+        key: `${t.tx_hash || t.hash}-${t.log_index || ''}-${t.trader_address}`,
+        buy: type === 'Buy',
+        amount: formatAmount(t.base_token_amount, { prefix: '' }),
+        time: formatTimeAgo(t.tx_timestamp || t.created_at),
+        usd: formatAmount(t.usd_amount || t.usd_total),
+        price: formatPrice(t.base_token_usd_price),
+        trader: shortAddress(t.trader_address),
+        dex: dexLabel(t.protocol || t.dex),
+        url: t.explorer_url
+      }
+    },
+    open(item) {
+      if (item.url) window.open(item.url, '_blank', 'noopener')
+    }
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+.trades {
+  &__head,
+  &__row {
+    display: flex;
+    align-items: center;
+    padding: 0 32px;
+  }
+  &__head {
+    height: 64px;
+    font-size: 22px;
+    color: var(--text-tertiary);
+  }
+  &__row {
+    height: 112px;
+    &:active {
+      background: rgba(255, 255, 255, 0.03);
+    }
+  }
+  &__col-a {
+    flex: 1;
+    min-width: 0;
+  }
+  &__col-b {
+    width: 200px;
+    text-align: right;
+  }
+  &__col-c {
+    width: 220px;
+    text-align: right;
+  }
+  &__amount {
+    display: flex;
+    align-items: center;
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 32px;
+    white-space: nowrap;
+  }
+  &__side {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    margin-right: 8px;
+    border-radius: 16px;
+    font-size: 20px;
+    font-weight: 400;
+    &.is-buy {
+      background: rgba(3, 195, 118, 0.14);
+    }
+    &.is-sell {
+      background: rgba(250, 81, 81, 0.14);
+    }
+  }
+  &__value {
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 32px;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+  &__meta {
+    margin-top: 8px;
+    overflow: hidden;
+    font-size: 20px;
+    line-height: 28px;
+    color: var(--text-tertiary);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  &__empty {
+    padding: 80px 0;
+    font-size: 24px;
+    color: var(--text-tertiary);
+    text-align: center;
+  }
+}
+</style>

@@ -1,0 +1,775 @@
+<template>
+  <div class="page-login">
+    <!-- Step 1 · Welcome (Flutter WelcomePage) -->
+    <template v-if="step === 'welcome'">
+      <header class="page-login__bar page-login__bar--welcome">
+        <div class="page-login__bar-left">
+          <button class="page-login__icon-btn" type="button" :aria-label="$t('common.back')" @click="goBack">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+          <span class="page-login__brand">
+            <img :src="brandMark" alt="AC" />
+          </span>
+        </div>
+        <button class="page-login__icon-btn" type="button" :aria-label="$t('common.language')" @click="showLang = true">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path
+              fill-rule="evenodd"
+              clip-rule="evenodd"
+              d="M11.6699 21.4944C11.7772 21.5318 11.8893 21.5502 12.0013 21.55C12.1119 21.5498 12.2226 21.5314 12.3286 21.4944C17.3133 21.3246 21.3236 17.3145 21.4936 12.3297C21.5296 12.2265 21.5492 12.1156 21.5492 12C21.5492 11.8845 21.5296 11.7736 21.4936 11.6703C21.3236 6.68581 17.3136 2.67577 12.3291 2.50566C12.2229 2.46863 12.112 2.45015 12.0013 2.44995C11.8892 2.44969 11.7768 2.46817 11.6693 2.50566C6.6848 2.67575 2.67478 6.68584 2.50482 11.6704C2.4688 11.7736 2.44922 11.8846 2.44922 12C2.44922 12.1155 2.4688 12.2265 2.50482 12.3297C2.67479 17.3144 6.68508 21.3246 11.6699 21.4944ZM4.56529 13C4.9338 15.7659 6.80965 18.0552 9.33981 19.0149C8.10232 17.1931 7.39943 15.1141 7.23112 13H4.56529ZM9.23871 11C9.45018 8.77155 10.3704 6.5983 11.9992 4.85051C13.6281 6.5983 14.5483 8.77155 14.7597 11L9.23871 11ZM9.23872 13L14.7597 13C14.5482 15.2285 13.6281 17.4017 11.9992 19.1494C10.3704 17.4017 9.45023 15.2285 9.23872 13ZM16.7673 13C16.599 15.1141 15.8961 17.1931 14.6586 19.0149C17.1888 18.0551 19.0646 15.7658 19.4331 13H16.7673ZM19.4331 11C19.0646 8.23429 17.1889 5.94505 14.6588 4.98528C15.8962 6.80701 16.5991 8.88604 16.7673 11H19.4331ZM7.23111 11H4.56529C4.93379 8.23428 6.80958 5.94503 9.33965 4.98526C8.10223 6.807 7.39938 8.88603 7.23111 11Z"
+            />
+          </svg>
+        </button>
+      </header>
+
+      <main class="page-login__hero">
+        <h1 class="page-login__welcome-title">{{ $t('auth.welcomeTitle') }}</h1>
+        <p class="page-login__welcome-sub">{{ $t('auth.welcomeSubtitle') }}</p>
+        <img class="page-login__hero-img" :src="heroImg" alt="" />
+      </main>
+
+      <footer class="page-login__ctas">
+        <button class="page-login__pill page-login__pill--primary" type="button" :disabled="!!busy" @click="goEmail">
+          {{ $t('auth.emailSignIn') }}
+        </button>
+        <button class="page-login__pill page-login__pill--primary" type="button" :disabled="!!busy" @click="onCreateWallet">
+          <van-loading v-if="busy === 'create'" size="20" color="#fff" />
+          <template v-else>{{ $t('auth.createWallet') }}</template>
+        </button>
+        <button class="page-login__pill page-login__pill--secondary" type="button" :disabled="!!busy" @click="onConnectWallet">
+          <van-loading v-if="busy === 'wallet'" size="20" color="#fff" />
+          <template v-else>{{ $t('auth.connectWallet') }}</template>
+        </button>
+        <p class="page-login__legal">
+          {{ $t('auth.legalPrefix') }}<span>{{ $t('auth.userAgreement') }}</span>{{ $t('auth.legalAnd') }}<span>{{ $t('auth.privacyPolicy') }}</span>
+        </p>
+      </footer>
+    </template>
+
+    <!-- Step 2 · Email login (Flutter EmailLoginPage) -->
+    <template v-else-if="step === 'email'">
+      <header class="page-login__bar">
+        <button class="page-login__icon-btn" type="button" :aria-label="$t('auth.backToWelcome')" @click="step = 'welcome'">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+        </button>
+      </header>
+
+      <section class="page-login__body">
+        <h1 class="page-login__title">{{ $t('auth.emailLoginTitle') }}</h1>
+        <p class="page-login__desc">{{ tr('auth.emailLoginSubtitle') }}</p>
+
+        <form class="page-login__form" @submit.prevent="onEmailPrimary">
+          <label class="page-login__field">
+            <input
+              v-model.trim="email"
+              type="email"
+              inputmode="email"
+              autocomplete="username"
+              :placeholder="$t('auth.emailPlaceholder')"
+              :disabled="!!busy"
+              @input="onEmailInput"
+            />
+          </label>
+          <label v-if="emailStep === 1" class="page-login__field">
+            <input
+              ref="password"
+              v-model="password"
+              :type="showPassword ? 'text' : 'password'"
+              autocomplete="current-password"
+              :placeholder="$t('auth.passwordPlaceholder')"
+              :disabled="!!busy"
+            />
+            <svg
+              class="page-login__eye"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              @click.prevent="showPassword = !showPassword"
+            >
+              <template v-if="showPassword">
+                <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
+                <circle cx="12" cy="12" r="3" />
+              </template>
+              <path
+                v-else
+                d="M3 3l18 18M10.6 5.7A9.6 9.6 0 0112 5.5c6.4 0 10 6.5 10 6.5a17 17 0 01-3.2 3.9M6.4 7.4A17 17 0 002 12s3.6 6.5 10 6.5c1.5 0 2.9-.4 4.1-.9"
+              />
+            </svg>
+          </label>
+
+          <button class="page-login__pill page-login__pill--primary page-login__submit" type="submit" :disabled="!!busy || !canEmailSubmit">
+            <van-loading v-if="busy === 'email'" size="20" color="#fff" />
+            <template v-else>{{ emailStep === 0 ? $t('auth.nextStep') : $t('auth.loginBtn') }}</template>
+          </button>
+        </form>
+      </section>
+    </template>
+
+    <!-- Step 3 · 2FA verification -->
+    <template v-else>
+      <header class="page-login__bar">
+        <button class="page-login__icon-btn" type="button" :aria-label="$t('common.back')" @click="leaveTwoFactor">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+        </button>
+      </header>
+
+      <section class="page-login__body">
+        <h1 class="page-login__title">{{ $t('auth.twoFactorTitle') }}</h1>
+        <p class="page-login__desc">
+          {{ twoFactorMethod === 'otp' ? $t('auth.twoFactorDescEmail') : $t('auth.twoFactorDescTotp') }}
+        </p>
+        <p v-if="twoFactorMethod === 'otp'" class="page-login__email-tag">{{ maskedEmail }}</p>
+
+        <form class="page-login__form" @submit.prevent="onVerify">
+          <label class="page-login__otp" :class="{ 'is-focus': otpFocus }">
+            <span
+              v-for="i in 6"
+              :key="i"
+              class="page-login__otp-cell"
+              :class="{ 'is-active': otpFocus && code.length === i - 1, 'is-filled': code.length >= i }"
+            >{{ code[i - 1] || '' }}</span>
+            <input
+              ref="otp"
+              :value="code"
+              class="page-login__otp-input"
+              type="text"
+              inputmode="numeric"
+              maxlength="6"
+              autocomplete="one-time-code"
+              :aria-label="$t('auth.otpPlaceholder')"
+              :disabled="busy === 'verify'"
+              @input="onCodeInput"
+              @focus="otpFocus = true"
+              @blur="otpFocus = false"
+            />
+          </label>
+
+          <div class="page-login__otp-meta">
+            <button
+              v-if="canSwitchMethod"
+              class="page-login__link"
+              type="button"
+              @click="switchMethod"
+            >{{ twoFactorMethod === 'otp' ? tr('auth.useTotp') : tr('auth.useEmailCode') }}</button>
+            <span v-else />
+            <button
+              v-if="twoFactorMethod === 'otp'"
+              class="page-login__link"
+              type="button"
+              :disabled="cooldown > 0 || sending"
+              @click="sendCode"
+            >{{ cooldown > 0 ? `${$t('auth.resendCode')} (${cooldown}s)` : $t('auth.resendCode') }}</button>
+          </div>
+
+          <button class="page-login__pill page-login__pill--primary page-login__submit" type="submit" :disabled="busy === 'verify' || code.length !== 6">
+            <van-loading v-if="busy === 'verify'" size="20" color="#fff" />
+            <template v-else>{{ $t('auth.verifyAndLogin') }}</template>
+          </button>
+        </form>
+      </section>
+    </template>
+
+    <van-action-sheet
+      v-model:show="showLang"
+      :title="$t('common.language')"
+      :actions="langActions"
+      :cancel-text="$t('common.cancel')"
+      close-on-click-action
+      teleport="body"
+      @select="onLangSelect"
+    />
+  </div>
+</template>
+
+<script>
+import { ActionSheet, showToast } from 'vant'
+import request, { setToken } from '@/utils/request'
+import { resetHomePopupSessions } from '@/utils/homePopups'
+import { errorMessage, isTwoFactorRequired, login, loginExists, quickRegister, sendVerifyCode } from '@/api/auth'
+import brandMark from '@/assets/images/auth/brand_mark.svg'
+import heroImg from '@/assets/images/auth/welcome_hero_dark.png'
+
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+const DEFAULT_WALLET_NAME = 'Wallet 1'
+
+// EVM chain id → backend chain key accepted by /user/wallet/nonce
+const CHAIN_BY_ID = { 1: 'ethereum', 56: 'bsc', 8453: 'base' }
+
+// Used only until these keys land in src/i18n/index.js; `$t` wins once they exist.
+const FALLBACK = {
+  zh: {
+    'auth.emailLoginSubtitle': '输入邮箱以登录或注册 AstraCore 账户',
+    'auth.codeSent': '验证码已发送',
+    'auth.sendFailed': '验证码发送失败',
+    'auth.loginFailed': '登录失败',
+    'auth.createFailed': '创建钱包失败',
+    'auth.useTotp': '使用谷歌验证器',
+    'auth.useEmailCode': '使用邮箱验证码'
+  },
+  en: {
+    'auth.emailLoginSubtitle': 'Enter your email to sign in or sign up for AstraCore',
+    'auth.codeSent': 'Code sent',
+    'auth.sendFailed': 'Failed to send code',
+    'auth.loginFailed': 'Sign in failed',
+    'auth.createFailed': 'Failed to create wallet',
+    'auth.useTotp': 'Use authenticator app',
+    'auth.useEmailCode': 'Use email code'
+  }
+}
+
+function utf8ToHex(text) {
+  const bytes = new TextEncoder().encode(text)
+  return `0x${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`
+}
+
+function walletProductName(eth) {
+  if (!eth) return ''
+  if (window.okxwallet || eth.isOkxWallet) return 'OKX Wallet'
+  if (window.bitkeep || eth.isBitKeep) return 'Bitget Wallet'
+  if (eth.isTrust || eth.isTrustWallet) return 'Trust Wallet'
+  if (eth.isTokenPocket) return 'TokenPocket'
+  if (eth.isCoinbaseWallet) return 'Coinbase Wallet'
+  if (eth.isMetaMask) return 'MetaMask'
+  return ''
+}
+
+export default {
+  name: 'Login',
+  components: { [ActionSheet.name]: ActionSheet },
+  data() {
+    return {
+      brandMark,
+      heroImg,
+      step: 'welcome', // welcome | email | twofa
+      emailStep: 0, // 0 = email only, 1 = password revealed (after /user/login/exists)
+      email: '',
+      password: '',
+      showPassword: false,
+      code: '',
+      otpFocus: false,
+      twoFactor: null, // { otp, totp, force_otp } from HTTP 428
+      twoFactorMethod: 'otp',
+      busy: '', // '' | create | wallet | email | verify
+      sending: false,
+      cooldown: 0,
+      timer: null,
+      showLang: false
+    }
+  },
+  computed: {
+    emailValid() {
+      return EMAIL_RE.test(this.email)
+    },
+    canEmailSubmit() {
+      if (!this.emailValid) return false
+      return this.emailStep === 0 || !!this.password
+    },
+    canSwitchMethod() {
+      const f = this.twoFactor
+      return !!f && !!f.otp && !!f.totp && !f.force_otp
+    },
+    maskedEmail() {
+      const [name, domain] = this.email.split('@')
+      if (!domain) return this.email
+      const head = name.slice(0, Math.min(2, name.length))
+      return `${head}***@${domain}`
+    },
+    langActions() {
+      const cur = this.$i18n.locale
+      return [
+        { name: this.$t('common.zhLabel'), value: 'zh', color: cur === 'zh' ? 'var(--accent)' : '' },
+        { name: this.$t('common.enLabel'), value: 'en', color: cur === 'en' ? 'var(--accent)' : '' }
+      ]
+    }
+  },
+  beforeUnmount() {
+    clearInterval(this.timer)
+  },
+  methods: {
+    tr(key) {
+      const v = this.$t(key)
+      if (v !== key) return v
+      return (FALLBACK[this.$i18n.locale] || FALLBACK.zh)[key] || key
+    },
+
+    goBack() {
+      if (window.history.length > 1) this.$router.back()
+      else this.$router.replace('/assets')
+    },
+
+    onLangSelect(item) {
+      this.$setLocale(item.value)
+    },
+
+    onLoggedIn(message) {
+      resetHomePopupSessions()
+      showToast(message || this.$t('auth.loginSuccess'))
+      const redirect = this.$route.query.redirect
+      this.$router.replace(typeof redirect === 'string' && redirect.startsWith('/') ? redirect : '/assets')
+    },
+
+    // ---- Step 1 · welcome CTAs ----
+
+    goEmail() {
+      this.step = 'email'
+    },
+
+    async onCreateWallet() {
+      if (this.busy) return
+      this.busy = 'create'
+      try {
+        const res = await quickRegister({ wallet_name: DEFAULT_WALLET_NAME }, { silent: true })
+        if (res && res.ok) return this.onLoggedIn(this.$t('auth.walletCreated'))
+        showToast((res && res.error && res.error.message) || this.tr('auth.createFailed'))
+      } catch (err) {
+        showToast(errorMessage(err, this.tr('auth.createFailed')))
+      } finally {
+        this.busy = ''
+      }
+    },
+
+    async onConnectWallet() {
+      if (this.busy) return
+      const eth = window.ethereum
+      if (!eth || typeof eth.request !== 'function') return showToast(this.$t('auth.noWeb3Wallet'))
+      this.busy = 'wallet'
+      try {
+        const accounts = await eth.request({ method: 'eth_requestAccounts' })
+        const address = String((accounts && accounts[0]) || '').toLowerCase()
+        if (!address) throw new Error('no account')
+        const chainId = await eth.request({ method: 'eth_chainId' }).catch(() => '')
+        const chain = CHAIN_BY_ID[parseInt(chainId, 16)] || 'ethereum'
+
+        const nonce = await request({ url: '/user/wallet/nonce', method: 'POST', data: { chain, address }, silent: true })
+        const message = nonce && nonce.ok && nonce.data && nonce.data.message
+        if (!message) {
+          return showToast((nonce && nonce.error && nonce.error.message) || this.$t('auth.walletLoginFailed'))
+        }
+
+        // message must be submitted verbatim; only the signing payload is hex-encoded
+        const signature = await eth.request({ method: 'personal_sign', params: [utf8ToHex(message), address] })
+        const data = { chain, address, message, signature, wallet_name: DEFAULT_WALLET_NAME }
+        const product = walletProductName(eth)
+        if (product) data.external_wallet = product
+        const res = await request({ url: '/user/register/wallet', method: 'POST', data, silent: true })
+        if (res && res.ok && res.data && res.data.token) {
+          setToken(res.data.token)
+          return this.onLoggedIn()
+        }
+        showToast((res && res.error && res.error.message) || this.$t('auth.walletLoginFailed'))
+      } catch (err) {
+        // EIP-1193 user rejection
+        if (err && (err.code === 4001 || err.code === 'ACTION_REJECTED')) showToast(this.$t('auth.walletConnectCancelled'))
+        else showToast(errorMessage(err, this.$t('auth.walletLoginFailed')))
+      } finally {
+        this.busy = ''
+      }
+    },
+
+    // ---- Step 2 · email ----
+
+    onEmailInput() {
+      if (this.emailStep === 1) {
+        this.emailStep = 0
+        this.password = ''
+      }
+    },
+
+    async onEmailPrimary() {
+      if (this.busy || !this.canEmailSubmit) return
+      if (!this.emailValid) return showToast(this.$t('auth.invalidEmail'))
+      if (this.emailStep === 0) return this.probeEmail()
+      return this.submitLogin()
+    },
+
+    async probeEmail() {
+      this.busy = 'email'
+      try {
+        const res = await loginExists({ method: 'password', credential: this.email.toLowerCase() }, { silent: true })
+        if (res && res.ok === false) return showToast((res.error && res.error.message) || this.tr('auth.loginFailed'))
+        this.emailStep = 1
+        this.$nextTick(() => this.$refs.password && this.$refs.password.focus())
+      } catch (err) {
+        showToast(errorMessage(err, this.tr('auth.loginFailed')))
+      } finally {
+        this.busy = ''
+      }
+    },
+
+    loginPayload() {
+      const data = { method: 'password', credential: this.email.toLowerCase(), password: this.password }
+      if (this.step === 'twofa') {
+        data.two_factor_method = this.twoFactorMethod
+        data.two_factor = this.code
+      }
+      return data
+    },
+
+    async submitLogin() {
+      this.busy = 'email'
+      try {
+        const res = await login(this.loginPayload(), { silent: true })
+        if (res && res.ok) return this.onLoggedIn()
+        showToast((res && res.error && res.error.message) || this.tr('auth.loginFailed'))
+      } catch (err) {
+        const meta = isTwoFactorRequired(err)
+        if (meta) this.enterTwoFactor(meta)
+        else showToast(errorMessage(err, this.tr('auth.loginFailed')))
+      } finally {
+        this.busy = ''
+      }
+    },
+
+    // ---- Step 3 · 2FA ----
+
+    enterTwoFactor(meta) {
+      this.twoFactor = meta
+      // force_otp: new device must use the email code even if TOTP is bound
+      this.twoFactorMethod = meta.otp || meta.force_otp || !meta.totp ? 'otp' : 'totp'
+      this.code = ''
+      this.step = 'twofa'
+      if (this.twoFactorMethod === 'otp') this.sendCode()
+      this.focusOtp()
+    },
+
+    leaveTwoFactor() {
+      this.step = 'email'
+      this.code = ''
+    },
+
+    switchMethod() {
+      this.twoFactorMethod = this.twoFactorMethod === 'otp' ? 'totp' : 'otp'
+      this.code = ''
+      if (this.twoFactorMethod === 'otp' && this.cooldown <= 0) this.sendCode()
+      this.focusOtp()
+    },
+
+    focusOtp() {
+      this.$nextTick(() => this.$refs.otp && this.$refs.otp.focus())
+    },
+
+    onCodeInput(e) {
+      const digits = String(e.target.value || '').replace(/\D/g, '').slice(0, 6)
+      e.target.value = digits
+      this.code = digits
+      if (digits.length === 6) this.onVerify()
+    },
+
+    async sendCode() {
+      if (this.cooldown > 0 || this.sending || !this.email) return
+      this.sending = true
+      try {
+        const res = await sendVerifyCode(this.email.toLowerCase(), 'login', { silent: true })
+        if (res && res.ok === false) return showToast((res.error && res.error.message) || this.tr('auth.sendFailed'))
+        showToast(this.tr('auth.codeSent'))
+        this.startCooldown()
+      } catch (err) {
+        showToast(errorMessage(err, this.tr('auth.sendFailed')))
+      } finally {
+        this.sending = false
+      }
+    },
+
+    startCooldown() {
+      this.cooldown = 60
+      clearInterval(this.timer)
+      this.timer = setInterval(() => {
+        this.cooldown -= 1
+        if (this.cooldown <= 0) clearInterval(this.timer)
+      }, 1000)
+    },
+
+    async onVerify() {
+      if (this.busy || this.code.length !== 6) return
+      this.busy = 'verify'
+      try {
+        const res = await login(this.loginPayload(), { silent: true })
+        if (res && res.ok) return this.onLoggedIn()
+        showToast((res && res.error && res.error.message) || this.tr('auth.loginFailed'))
+        this.code = ''
+      } catch (err) {
+        showToast(errorMessage(err, this.tr('auth.loginFailed')))
+        this.code = ''
+      } finally {
+        this.busy = ''
+      }
+    }
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+.page-login {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  padding-top: var(--safe-top);
+  background: var(--bg);
+  color: var(--text-primary);
+
+  // ---- top bars ----
+  &__bar {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    height: 88px;
+    padding: 0 24px;
+
+    &--welcome {
+      justify-content: space-between;
+      height: 110px;
+      padding: 0 32px 0 24px;
+    }
+  }
+  &__bar-left {
+    display: flex;
+    align-items: center;
+  }
+  &__icon-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 64px;
+    height: 64px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-primary);
+    svg {
+      width: 44px;
+      height: 44px;
+    }
+    &:active {
+      background: var(--bg-card);
+    }
+  }
+  &__brand {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    margin-left: 8px;
+    border-radius: 50%;
+    background: linear-gradient(139.44deg, #5bffbd 0%, #03c376 80.6%);
+    img {
+      width: 36px;
+      height: 18px;
+    }
+  }
+
+  // ---- Step 1 · welcome ----
+  &__hero {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    padding: 96px 56px 0;
+  }
+  &__welcome-title {
+    font-size: 48px;
+    font-weight: 600;
+    line-height: 64px;
+    text-align: center;
+    color: #fff;
+  }
+  &__welcome-sub {
+    margin-top: 16px;
+    font-size: 24px;
+    font-weight: 500;
+    line-height: 32px;
+    text-align: center;
+    color: #8c8c8c;
+  }
+  &__hero-img {
+    display: block;
+    width: 480px;
+    height: 480px;
+    margin-top: 58px;
+    object-fit: contain;
+    -webkit-user-drag: none;
+    user-select: none;
+  }
+
+  &__ctas {
+    display: flex;
+    flex-shrink: 0;
+    flex-direction: column;
+    padding: 48px 44px calc(32px + var(--safe-bottom));
+  }
+  &__ctas &__pill + &__pill {
+    margin-top: 24px;
+  }
+  &__pill {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 96px;
+    padding: 0 32px;
+    border: 0;
+    border-radius: 999px;
+    font-size: 28px;
+    font-weight: 500;
+    line-height: 48px;
+    color: #fff;
+    transition: opacity 0.15s;
+
+    &--primary {
+      background: var(--accent);
+      &:active {
+        background: var(--accent-pressed);
+      }
+    }
+    &--secondary {
+      background: #272727;
+      &:active {
+        background: var(--bg-disable);
+      }
+    }
+    &:disabled {
+      opacity: 0.5;
+    }
+  }
+  &__legal {
+    margin-top: 90px;
+    font-size: 20px;
+    font-weight: 500;
+    line-height: 28px;
+    text-align: center;
+    color: var(--text-tertiary);
+  }
+
+  // ---- Step 2 / 3 · forms ----
+  &__body {
+    padding: 0 44px calc(48px + var(--safe-bottom));
+  }
+  &__title {
+    margin-top: 32px;
+    font-size: 48px;
+    font-weight: 600;
+    line-height: 64px;
+  }
+  &__desc {
+    margin-top: 12px;
+    font-size: 26px;
+    line-height: 36px;
+    color: var(--text-tertiary);
+  }
+  &__email-tag {
+    margin-top: 8px;
+    font-size: 26px;
+    font-weight: 500;
+    line-height: 36px;
+    color: var(--text-primary);
+  }
+  &__form {
+    margin-top: 64px;
+  }
+  &__field {
+    display: flex;
+    align-items: center;
+    height: 96px;
+    margin-bottom: 24px;
+    padding: 0 28px;
+    border: 2px solid transparent;
+    border-radius: 24px;
+    background: var(--bg-card);
+    transition: border-color 0.15s;
+
+    &:focus-within {
+      border-color: var(--accent);
+    }
+
+    input {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      font-size: 28px;
+      color: var(--text-primary);
+
+      &::placeholder {
+        color: var(--text-tertiary);
+      }
+    }
+  }
+  &__eye {
+    flex-shrink: 0;
+    width: 40px;
+    height: 40px;
+    margin-left: 16px;
+    color: var(--text-tertiary);
+  }
+  &__submit {
+    margin-top: 40px;
+  }
+
+  // 6-cell OTP: real input sits transparently on top so paste / autofill work natively
+  &__otp {
+    position: relative;
+    display: flex;
+    justify-content: space-between;
+  }
+  &__otp-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 96px;
+    height: 112px;
+    border: 2px solid transparent;
+    border-radius: 20px;
+    background: var(--bg-card);
+    font-size: 44px;
+    font-weight: 600;
+    color: var(--text-primary);
+    transition: border-color 0.15s;
+
+    &.is-active {
+      border-color: var(--accent);
+    }
+  }
+  &__otp-input {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: transparent;
+    caret-color: transparent;
+    font-size: 16px;
+    opacity: 0.01;
+  }
+  &__otp-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 28px;
+  }
+  &__link {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: 26px;
+    line-height: 36px;
+    color: var(--accent);
+
+    &:disabled {
+      color: var(--text-tertiary);
+    }
+  }
+}
+</style>

@@ -1,0 +1,58 @@
+// AstraCore dark theme (Flutter app_palette / app_colors.dark)
+$bg: #111111;            // bg.primary  (gray13)
+$bg-card: #1E1E1E;       // bg.secondary (gray12)
+$bg-elevated: #272727;   // bg.tertiary / layer.card (gray11)
+$bg-disable: #333333;    // bg.disable (gray10)
+$border: #333333;        // border.subtle
+$border-gutter: #272727; // border.gutter
+$text-primary: #FFFFFF;
+$text-secondary: #B2B2B2;
+$text-tertiary: #8C8C8C;
+$text-disable: #333333;
+$accent: #03C376;        // primary6
+$accent-pressed: #2EBB7C;
+$accent-disable: #155F40;
+$up: #03C376;
+$down: #FA5151;          // red6
+$warning: #FA9D3B;
+
+:root {
+  --bg: #{$bg};
+  --bg-card: #{$bg-card};
+  --bg-elevated: #{$bg-elevated};
+  --bg-disable: #{$bg-disable};
+  --border: #{$border};
+  --border-gutter: #{$border-gutter};
+  --text-primary: #{$text-primary};
+  --text-secondary: #{$text-secondary};
+  --text-tertiary: #{$text-tertiary};
+  --text-disable: #{$text-disable};
+  --accent: #{$accent};
+  --accent-pressed: #{$accent-pressed};
+  --accent-disable: #{$accent-disable};
+  --up: #{$up};
+  --down: #{$down};
+  --warning: #{$warning};
+  --mask: rgba(0, 0, 0, 0.7);
+  --tabbar-height: 112px; // floating capsule 50 + 6 gap (Flutter appBottomBarScrollInset), 750 design px
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  // Vant overrides
+  --van-background: #{$bg};
+  --van-background-2: #{$bg-card};
+  --van-text-color: #{$text-primary};
+  --van-text-color-2: #{$text-secondary};
+  --van-text-color-3: #{$text-tertiary};
+  --van-primary-color: #{$accent};
+  --van-success-color: #{$up};
+  --van-danger-color: #{$down};
+  --van-border-color: #{$border};
+  --van-toast-background: #{$bg-elevated};
+  --van-toast-text-color: #{$text-primary};
+  --van-popup-background: #{$bg-card};
+}
+
+.up { color: var(--up); }
+.down { color: var(--down); }
+.flat { color: var(--text-secondary); }

@@ -1,0 +1,8 @@
+/* Custom font faces (add DIN etc. here when font files are available)
+@font-face {
+  font-family: 'DIN-Bold';
+  src: url(./DIN-Bold.otf);
+  font-weight: normal;
+  font-style: normal;
+}
+*/
