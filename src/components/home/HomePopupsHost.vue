@@ -103,9 +103,11 @@ export default {
       }
       // A failed request doesn't use up the session; the next Home visit retries.
       if (!res || !res.ok) return
+      // Left Home before the list came back: keep the session open so the next visit can still prompt.
+      if (!this.alive) return
       const candidates = announcementsToPrompt(parseAnnouncements(res.data, preferEnglish))
       markAnnouncementSessionAttempted()
-      if (!candidates.length || !this.alive) return
+      if (!candidates.length) return
       await this.showAnnouncement(candidates[0])
     },
 

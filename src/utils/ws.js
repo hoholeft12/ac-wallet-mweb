@@ -60,6 +60,24 @@ class AstraWsClient {
     this.idleTimer = null
     this.manualClose = false
     this.connected = false
+    this.wakeBound = false
+  }
+
+  /**
+   * Mobile browsers drop sockets in the background and the backoff can sit at 15s;
+   * reconnect right away when the page is visible / back online and topics are still wanted.
+   */
+  bindWake() {
+    if (this.wakeBound || !this.isSupported()) return
+    this.wakeBound = true
+    const wake = () => {
+      if (document.hidden || this.topics.size === 0 || this.isConnected()) return
+      if (this.socket && this.socket.readyState === READY_CONNECTING) return
+      this.reconnectAttempt = 0
+      this.connect()
+    }
+    document.addEventListener('visibilitychange', wake)
+    window.addEventListener('online', wake)
   }
 
   isSupported() {
@@ -146,6 +164,7 @@ class AstraWsClient {
 
   connect() {
     if (!this.isSupported()) return
+    this.bindWake()
     if (this.socket && (this.socket.readyState === READY_OPEN || this.socket.readyState === READY_CONNECTING)) {
       return
     }

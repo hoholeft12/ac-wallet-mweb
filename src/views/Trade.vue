@@ -356,6 +356,7 @@ export default {
     }
   },
   beforeUnmount() {
+    this.destroyed = true
     this.unsubPrice()
   },
   methods: {
@@ -417,7 +418,8 @@ export default {
       this.loading = true
       try {
         const res = await getTokenDetail(this.chain, addr, { silent: true })
-        if (addr !== this.address) return
+        // left the page while loading: subscribing now would leak the price topic (and keep the WS open)
+        if (addr !== this.address || this.destroyed) return
         if (res && res.ok && res.data) {
           this.detail = res.data
           this.subscribePrice(res.data)

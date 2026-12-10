@@ -306,10 +306,13 @@ export default {
   },
   async created() {
     await this.loadConfig()
+    // left the page before global.json came back: don't start polling / WS on a dead component
+    if (this.destroyed) return
     this.syncWs()
     this.syncTimer()
   },
   beforeUnmount() {
+    this.destroyed = true
     clearInterval(this.timer)
     this.clearWs()
   },
