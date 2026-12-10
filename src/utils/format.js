@@ -11,6 +11,16 @@ const subscript = (n) => String(n).split('').map((c) => SUB[Number(c)]).join('')
 const withComma = (intStr) => intStr.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 
 /**
+ * Fraction digits of 0 < abs < 1 from its 15 significant digits.
+ * `toFixed(20)` leaks binary noise (0.0042 -> "0.00419999999999999984" -> shown as 0.004199)
+ * and loses everything below 1e-20.
+ */
+const fractionDigits = (abs) => {
+  const [mantissa, exp] = abs.toExponential(14).split('e')
+  return '0'.repeat(-Number(exp) - 1) + mantissa.replace('.', '').replace(/0+$/, '')
+}
+
+/**
  * Format token price. Tiny prices collapse leading zeros: 0.0000001234 -> $0.0₆1234
  */
 export function formatPrice(value, { prefix = '$', sig = 4 } = {}) {
@@ -24,8 +34,7 @@ export function formatPrice(value, { prefix = '$', sig = 4 } = {}) {
     const dec = d.replace(/0+$/, '')
     return `${sign}${prefix}${withComma(i)}${dec ? '.' + dec : ''}`
   }
-  const fixed = abs.toFixed(20)
-  const decimals = fixed.split('.')[1]
+  const decimals = fractionDigits(abs)
   const zeros = decimals.match(/^0*/)[0].length
   if (zeros >= 4) {
     const rest = decimals.slice(zeros, zeros + sig).replace(/0+$/, '') || '0'
@@ -35,26 +44,37 @@ export function formatPrice(value, { prefix = '$', sig = 4 } = {}) {
   return `${sign}${prefix}0.${dec}`
 }
 
+/** Drop trailing zeros of a fixed-point string: "1.50" -> "1.5", "2.00" -> "2", "100" stays "100" */
+const trimZeros = (text) => (text.includes('.') ? text.replace(/\.?0+$/, '') : text)
+
+/** True when `abs.toFixed(digits)` rounds to zero, so no sign should be shown ("-0.00%" -> "0.00%") */
+const roundsToZero = (abs, digits) => Number(abs.toFixed(digits)) === 0
+
+const UNITS = [
+  [1e12, 'T'],
+  [1e9, 'B'],
+  [1e6, 'M'],
+  [1e3, 'K']
+]
+
 /**
- * Compact amount: 1.23K / 4.56M / 7.89B / 1.2T
+ * Compact amount: 1.23K / 4.56M / 7.89B / 1.2T.
+ * Below 1 keeps significant digits instead of rounding to 0: 0.0042 -> 0.0042, 0.00000123 -> 0.0₅123.
  */
 export function formatAmount(value, { prefix = '$', digits = 2 } = {}) {
   const n = toNum(value)
-  if (isNaN(n)) return '--'
+  if (!isFinite(n)) return '--'
   const abs = Math.abs(n)
-  const sign = n < 0 ? '-' : ''
-  const units = [
-    [1e12, 'T'],
-    [1e9, 'B'],
-    [1e6, 'M'],
-    [1e3, 'K']
-  ]
-  for (const [base, unit] of units) {
-    if (abs >= base) {
-      return `${sign}${prefix}${(abs / base).toFixed(digits).replace(/\.?0+$/, '')}${unit}`
+  if (abs > 0 && abs < 1) return `${n < 0 ? '-' : ''}${formatPrice(abs, { prefix })}`
+  // 999,999 -> "1000.00K" would read as 1000K; carry into the next unit instead
+  for (let i = 0; i < UNITS.length; i++) {
+    const [base, unit] = UNITS[i]
+    if (abs >= base || (i < UNITS.length - 1 && Number((abs / UNITS[i + 1][0]).toFixed(digits)) >= 1000)) {
+      return `${n < 0 ? '-' : ''}${prefix}${trimZeros((abs / base).toFixed(digits))}${unit}`
     }
   }
-  return `${sign}${prefix}${abs.toFixed(digits).replace(/\.?0+$/, '') || '0'}`
+  if (Number(abs.toFixed(digits)) >= 1000) return `${n < 0 ? '-' : ''}${prefix}1K`
+  return `${n < 0 ? '-' : ''}${prefix}${trimZeros(abs.toFixed(digits))}`
 }
 
 /**
@@ -62,9 +82,10 @@ export function formatAmount(value, { prefix = '$', digits = 2 } = {}) {
  */
 export function formatNumber(value, digits = 2) {
   const n = toNum(value)
-  if (isNaN(n)) return '--'
+  if (!isFinite(n)) return '--'
   const [i, d] = Math.abs(n).toFixed(digits).split('.')
-  return `${n < 0 ? '-' : ''}${withComma(i)}${d ? '.' + d : ''}`
+  const sign = n < 0 && !roundsToZero(Math.abs(n), digits) ? '-' : ''
+  return `${sign}${withComma(i)}${d ? '.' + d : ''}`
 }
 
 /**
@@ -72,19 +93,21 @@ export function formatNumber(value, digits = 2) {
  */
 export function formatPercent(value, { sign = true, digits = 2 } = {}) {
   const n = toNum(value)
-  if (isNaN(n)) return '--'
-  const s = Math.abs(n) >= 1000 ? formatAmount(Math.abs(n), { prefix: '', digits: 1 }) : Math.abs(n).toFixed(digits)
-  const prefix = n > 0 && sign ? '+' : n < 0 ? '-' : ''
+  if (!isFinite(n)) return '--'
+  const abs = Math.abs(n)
+  const s = abs >= 1000 ? formatAmount(abs, { prefix: '', digits: 1 }) : abs.toFixed(digits)
+  const zero = roundsToZero(abs, digits)
+  const prefix = zero ? '' : n > 0 && sign ? '+' : n < 0 ? '-' : ''
   return `${prefix}${s}%`
 }
 
 /**
- * Signed percent without abbreviation: "+12.34%", "-5.10%", zero -> "0%"
+ * Signed percent without abbreviation: "+12.34%", "-5.10%", zero (or rounding to zero) -> "0%"
  */
 export function formatSignedPercent(value, digits = 2) {
   const n = toNum(value)
-  if (isNaN(n)) return '--'
-  if (n === 0) return '0%'
+  if (!isFinite(n)) return '--'
+  if (roundsToZero(Math.abs(n), digits)) return '0%'
   const [i, d] = Math.abs(n).toFixed(digits).split('.')
   return `${n > 0 ? '+' : '-'}${withComma(i)}${d ? '.' + d : ''}%`
 }
@@ -92,16 +115,16 @@ export function formatSignedPercent(value, digits = 2) {
 /** Portfolio USD: $1,234.56; positive dust shows "<$0.01"; empty -> "--" */
 export function formatAssetUsd(value) {
   const n = toNum(value)
-  if (isNaN(n)) return '--'
+  if (!isFinite(n)) return '--'
   if (n > 0 && n < 0.01) return '<$0.01'
-  return `${n < 0 ? '-' : ''}$${formatNumber(Math.abs(n), 2)}`
+  return `${n < 0 && !roundsToZero(-n, 2) ? '-' : ''}$${formatNumber(Math.abs(n), 2)}`
 }
 
 /** Signed USD: +$12.34 / -$5.00 / $0.00 */
 export function formatSignedUsd(value) {
   const n = toNum(value)
-  if (isNaN(n)) return '--'
-  if (n === 0) return '$0.00'
+  if (!isFinite(n)) return '--'
+  if (roundsToZero(Math.abs(n), 2)) return '$0.00'
   return `${n > 0 ? '+' : '-'}$${formatNumber(Math.abs(n), 2)}`
 }
 
