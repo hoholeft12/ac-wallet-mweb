@@ -8,6 +8,7 @@ function resolve(dir) {
 }
 
 const _isProd = process.env.VUE_APP_ENV === 'prod'
+const _proxyTarget = process.env.VUE_APP_PROXY_TARGET || 'https://api.ququ.bid'
 
 module.exports = defineConfig({
   transpileDependencies: true,
@@ -21,9 +22,9 @@ module.exports = defineConfig({
     open: false,
     proxy: {
       '/api': {
-        target: 'https://api.ququ.bid',
+        target: _proxyTarget,
         changeOrigin: true,
-        secure: true,
+        secure: _proxyTarget.startsWith('https'),
         pathRewrite: { '^/api': '' }
       }
     }

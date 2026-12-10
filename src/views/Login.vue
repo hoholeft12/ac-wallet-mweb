@@ -385,6 +385,22 @@
         </div>
       </div>
     </van-popup>
+
+    <van-action-sheet
+      v-model:show="showCreateSheet"
+      :actions="createActions"
+      :cancel-text="$t('common.cancel')"
+      close-on-click-action
+      @select="onSelectCreateMethod"
+    />
+
+    <van-action-sheet
+      v-model:show="showWalletSheet"
+      :actions="walletActions"
+      :cancel-text="$t('common.cancel')"
+      close-on-click-action
+      @select="onSelectWalletMethod"
+    />
   </div>
 </template>
 
@@ -392,6 +408,8 @@
 import { ActionSheet, Popup, showToast } from 'vant'
 import request, { setToken } from '@/utils/request'
 import { resetHomePopupSessions } from '@/utils/homePopups'
+import { isPasskeySupported, loginWithPrivyPasskey, signupWithPrivyPasskey } from '@/utils/privy'
+import { connectInjectedWallet, connectWalletConnect, hasInjectedWallet, utf8ToHex } from '@/utils/walletConnect'
 import {
   errorMessage,
   forgetPassword as resetPasswordApi,
@@ -408,9 +426,6 @@ import heroImg from '@/assets/images/auth/welcome_hero_dark.png'
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 const DEFAULT_WALLET_NAME = 'Wallet 1'
 
-// EVM chain id → backend chain key accepted by /user/wallet/nonce
-const CHAIN_BY_ID = { 1: 'ethereum', 56: 'bsc', 8453: 'base' }
-
 // Used only until these keys land in src/i18n/index.js; `$t` wins once they exist.
 const FALLBACK = {
   zh: {
@@ -420,7 +435,15 @@ const FALLBACK = {
     'auth.loginFailed': '登录失败',
     'auth.createFailed': '创建钱包失败',
     'auth.useTotp': '使用谷歌验证器',
-    'auth.useEmailCode': '使用邮箱验证码'
+    'auth.useEmailCode': '使用邮箱验证码',
+    'auth.passkeySignup': '使用 Passkey 创建钱包 (Privy)',
+    'auth.passkeySignupSub': '支持跨设备与 App 互通',
+    'auth.passkeyLogin': '使用已有 Passkey 登录 (Privy)',
+    'auth.deviceQuickCreate': '本设备快捷创建',
+    'auth.passkeyUnsupported': '当前环境不支持 Passkey（需 HTTPS），请选择设备快捷创建',
+    'auth.passkeyCancelled': '已取消 Passkey 验证',
+    'auth.browserWallet': '浏览器钱包 (MetaMask / OKX 等)',
+    'auth.walletConnect': 'WalletConnect (扫码 / 唤起手机钱包)'
   },
   en: {
     'auth.emailLoginSubtitle': 'Enter your email to sign in or sign up for AstraCore',
@@ -429,24 +452,16 @@ const FALLBACK = {
     'auth.loginFailed': 'Sign in failed',
     'auth.createFailed': 'Failed to create wallet',
     'auth.useTotp': 'Use authenticator app',
-    'auth.useEmailCode': 'Use email code'
+    'auth.useEmailCode': 'Use email code',
+    'auth.passkeySignup': 'Create with Passkey (Privy)',
+    'auth.passkeySignupSub': 'Cross-device & synced with App',
+    'auth.passkeyLogin': 'Sign in with existing Passkey',
+    'auth.deviceQuickCreate': 'Quick Create on This Device',
+    'auth.passkeyUnsupported': 'Passkey requires HTTPS; please use quick create on this device',
+    'auth.passkeyCancelled': 'Passkey verification cancelled',
+    'auth.browserWallet': 'Browser Wallet (MetaMask / OKX)',
+    'auth.walletConnect': 'WalletConnect (QR / Mobile Wallet)'
   }
-}
-
-function utf8ToHex(text) {
-  const bytes = new TextEncoder().encode(text)
-  return `0x${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`
-}
-
-function walletProductName(eth) {
-  if (!eth) return ''
-  if (window.okxwallet || eth.isOkxWallet) return 'OKX Wallet'
-  if (window.bitkeep || eth.isBitKeep) return 'Bitget Wallet'
-  if (eth.isTrust || eth.isTrustWallet) return 'Trust Wallet'
-  if (eth.isTokenPocket) return 'TokenPocket'
-  if (eth.isCoinbaseWallet) return 'Coinbase Wallet'
-  if (eth.isMetaMask) return 'MetaMask'
-  return ''
 }
 
 const LEGAL_DOCS = {
@@ -513,7 +528,9 @@ export default {
       timer: null,
       showLang: false,
       showLegal: false,
-      legalType: 'terms'
+      legalType: 'terms',
+      showCreateSheet: false,
+      showWalletSheet: false
     }
   },
   computed: {
@@ -532,6 +549,19 @@ export default {
     },
     legalTitle() {
       return this.legalType === 'privacy' ? this.$t('auth.privacyPolicy') : this.$t('auth.userAgreement')
+    },
+    createActions() {
+      return [
+        { name: this.tr('auth.passkeySignup'), subname: this.tr('auth.passkeySignupSub'), value: 'passkey-signup' },
+        { name: this.tr('auth.passkeyLogin'), value: 'passkey-login' },
+        { name: this.tr('auth.deviceQuickCreate'), value: 'device' }
+      ]
+    },
+    walletActions() {
+      return [
+        { name: this.tr('auth.browserWallet'), value: 'injected' },
+        { name: this.tr('auth.walletConnect'), value: 'walletconnect' }
+      ]
     },
     legalParagraphs() {
       const doc = LEGAL_DOCS[this.legalType] || LEGAL_DOCS.terms
@@ -592,7 +622,50 @@ export default {
       this.step = 'email'
     },
 
-    async onCreateWallet() {
+    onCreateWallet() {
+      if (this.busy) return
+      if (isPasskeySupported()) {
+        this.showCreateSheet = true
+      } else {
+        this.runDeviceQuickCreate()
+      }
+    },
+
+    onSelectCreateMethod(action) {
+      if (!action || this.busy) return
+      if (action.value === 'passkey-signup') this.runPrivyPasskey('signup')
+      else if (action.value === 'passkey-login') this.runPrivyPasskey('login')
+      else this.runDeviceQuickCreate()
+    },
+
+    async runPrivyPasskey(mode) {
+      if (this.busy) return
+      this.busy = 'create'
+      try {
+        const identityToken = mode === 'login' ? await loginWithPrivyPasskey() : await signupWithPrivyPasskey()
+        const res = await quickRegister(
+          { wallet_name: DEFAULT_WALLET_NAME, identity_token: identityToken },
+          { silent: true }
+        )
+        if (res && res.ok) {
+          const msg = res.data && res.data.created ? this.$t('auth.walletCreated') : this.$t('auth.loginSuccess')
+          return this.onLoggedIn(msg)
+        }
+        showToast((res && res.error && res.error.message) || this.tr('auth.createFailed'))
+      } catch (err) {
+        if (err && (err.code === 'PASSKEY_CANCELLED' || err.name === 'NotAllowedError')) {
+          showToast(this.tr('auth.passkeyCancelled'))
+        } else if (err && err.code === 'PASSKEY_UNSUPPORTED') {
+          showToast(this.tr('auth.passkeyUnsupported'))
+        } else {
+          showToast(errorMessage(err, this.tr('auth.createFailed')))
+        }
+      } finally {
+        this.busy = ''
+      }
+    },
+
+    async runDeviceQuickCreate() {
       if (this.busy) return
       this.busy = 'create'
       try {
@@ -606,17 +679,27 @@ export default {
       }
     },
 
-    async onConnectWallet() {
+    onConnectWallet() {
       if (this.busy) return
-      const eth = window.ethereum
-      if (!eth || typeof eth.request !== 'function') return showToast(this.$t('auth.noWeb3Wallet'))
+      if (hasInjectedWallet()) {
+        this.showWalletSheet = true
+      } else {
+        this.runWalletConnectFlow('walletconnect')
+      }
+    },
+
+    onSelectWalletMethod(action) {
+      if (!action || this.busy) return
+      this.runWalletConnectFlow(action.value)
+    },
+
+    async runWalletConnectFlow(mode) {
+      if (this.busy) return
       this.busy = 'wallet'
+      let session = null
       try {
-        const accounts = await eth.request({ method: 'eth_requestAccounts' })
-        const address = String((accounts && accounts[0]) || '').toLowerCase()
-        if (!address) throw new Error('no account')
-        const chainId = await eth.request({ method: 'eth_chainId' }).catch(() => '')
-        const chain = CHAIN_BY_ID[parseInt(chainId, 16)] || 'ethereum'
+        session = mode === 'injected' ? await connectInjectedWallet() : await connectWalletConnect()
+        const { provider, address, chain, productName } = session
 
         const nonce = await request({ url: '/user/wallet/nonce', method: 'POST', data: { chain, address }, silent: true })
         const message = nonce && nonce.ok && nonce.data && nonce.data.message
@@ -625,10 +708,9 @@ export default {
         }
 
         // message must be submitted verbatim; only the signing payload is hex-encoded
-        const signature = await eth.request({ method: 'personal_sign', params: [utf8ToHex(message), address] })
+        const signature = await provider.request({ method: 'personal_sign', params: [utf8ToHex(message), address] })
         const data = { chain, address, message, signature, wallet_name: DEFAULT_WALLET_NAME }
-        const product = walletProductName(eth)
-        if (product) data.external_wallet = product
+        if (productName) data.external_wallet = productName
         const res = await request({ url: '/user/register/wallet', method: 'POST', data, silent: true })
         if (res && res.ok && res.data && res.data.token) {
           setToken(res.data.token)
@@ -636,10 +718,17 @@ export default {
         }
         showToast((res && res.error && res.error.message) || this.$t('auth.walletLoginFailed'))
       } catch (err) {
-        // EIP-1193 user rejection
-        if (err && (err.code === 4001 || err.code === 'ACTION_REJECTED')) showToast(this.$t('auth.walletConnectCancelled'))
-        else showToast(errorMessage(err, this.$t('auth.walletLoginFailed')))
+        const msg = String((err && err.message) || '')
+        if (
+          err &&
+          (err.code === 4001 || err.code === 'ACTION_REJECTED' || /user rejected|closed modal|cancelled/i.test(msg))
+        ) {
+          showToast(this.$t('auth.walletConnectCancelled'))
+        } else {
+          showToast(errorMessage(err, this.$t('auth.walletLoginFailed')))
+        }
       } finally {
+        if (session && typeof session.disconnect === 'function') session.disconnect()
         this.busy = ''
       }
     },

@@ -4,6 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "vue-cli-service serve",
+    "dev:test": "cross-env VUE_APP_PROXY_TARGET=http://test-alb-225776467.ap-northeast-1.elb.amazonaws.com VUE_APP_WS_URL=ws://test-alb-225776467.ap-northeast-1.elb.amazonaws.com/ws/ VUE_APP_PRIVY_APP_ID=cmvgogvd504710ikwrp19slty VUE_APP_PRIVY_CLIENT_ID=client-WY6erCXSA2VoNbkehimQbKra5g8VnompuzX5QJeB8HzQ8 vue-cli-service serve",
+    "dev:prod": "vue-cli-service serve",
     "serve": "vue-cli-service serve",
     "build": "vue-cli-service build",
     "build:prod": "vue-cli-service build",
@@ -13,6 +15,8 @@
     "lint": "vue-cli-service lint"
   },
   "dependencies": {
+    "@privy-io/js-sdk-core": "^0.82.1",
+    "@walletconnect/ethereum-provider": "^2.26.1",
     "amfe-flexible": "^2.2.1",
     "axios": "^1.7.0",
     "core-js": "^3.8.3",
