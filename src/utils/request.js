@@ -35,7 +35,27 @@ service.interceptors.request.use((config) => {
 })
 
 /**
- * AstraCore envelope: { ok: boolean, data: any, error: { code, message } | null }
+ * Session rejected by the auth middleware: HTTP 401 (`general.unauthorized`: expired / revoked / other device),
+ * or HTTP 400 when the stored token can't even be parsed ("can not resolve header 'Authorization'").
+ */
+const isAuthFailure = (status, body) => {
+  const err = (body && body.error) || {}
+  if (status === 401 || err.reason === 'general.unauthorized') return true
+  return status === 400 && /header 'Authorization'/.test(err.message || '')
+}
+
+/**
+ * Clear the token this request was sent with; a newer token (signed in meanwhile) is kept.
+ * Returns whether the request carried a token at all.
+ */
+const dropSession = (config) => {
+  const sent = config && config.headers && config.headers.Authorization
+  if (sent && sent === `Bearer ${getToken()}`) clearToken()
+  return !!sent
+}
+
+/**
+ * AstraCore envelope: { ok: boolean, data: any, error: { reason, message } | null }
  * The whole envelope is resolved; callers check `res.ok` and read `res.data`.
  * When `ok` is false, `error.message` is toasted (pass `silent: true` to skip).
  */
@@ -47,20 +67,21 @@ service.interceptors.response.use(
       if (!silent) {
         showToast((res.error && res.error.message) || '请求失败')
       }
-      if (res.error && (res.error.code === 401 || res.error.code === 'UNAUTHORIZED')) {
-        clearToken()
-      }
+      if (isAuthFailure(response.status, res)) dropSession(response.config)
     }
     return res
   },
   (error) => {
     const config = error.config || {}
     const body = error.response && error.response.data
-    const message =
-      (body && body.error && body.error.message) ||
-      (error.code === 'ECONNABORTED' ? '请求超时' : '网络异常，请稍后重试')
-    if (error.response && error.response.status === 401) {
-      clearToken()
+    const authFailed = !!error.response && isAuthFailure(error.response.status, body)
+    // the raw auth messages are English internals ("session has expired", "can not resolve header ...")
+    let message
+    if (authFailed) message = dropSession(config) ? '登录已失效，请重新登录' : '请先登录'
+    else {
+      message =
+        (body && body.error && body.error.message) ||
+        (error.code === 'ECONNABORTED' ? '请求超时' : '网络异常，请稍后重试')
     }
     if (!config.silent) {
       showToast(message)
