@@ -3,12 +3,22 @@ import App from './App.vue'
 import router from './router'
 import i18n from './i18n'
 import 'amfe-flexible'
-import 'vant/lib/index.css'
+// Vant styles per component (the full vant/lib/index.css is ~195KB, most of it unused).
+// Add the matching `vant/es/<name>/style` here when a new Vant component or show* API is used.
+import 'vant/es/action-sheet/style'
+import 'vant/es/config-provider/style'
+import 'vant/es/dialog/style'
+import 'vant/es/icon/style'
+import 'vant/es/list/style'
+import 'vant/es/loading/style'
+import 'vant/es/popup/style'
+import 'vant/es/pull-refresh/style'
+import 'vant/es/swipe/style'
+import 'vant/es/swipe-item/style'
+import 'vant/es/switch/style'
+import 'vant/es/toast/style'
 import '@/assets/style/reset.css'
-import '@/font/font.css'
 import {
-  Tabbar,
-  TabbarItem,
   Icon,
   Toast,
   ConfigProvider,
@@ -23,8 +33,6 @@ import {
 } from 'vant'
 
 createApp(App)
-  .use(Tabbar)
-  .use(TabbarItem)
   .use(Icon)
   .use(Toast)
   .use(ConfigProvider)

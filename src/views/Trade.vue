@@ -164,7 +164,7 @@
 import { showToast } from 'vant'
 import placeholder from '@/assets/images/home/token_placeholder_dark.svg'
 import copyIcon from '@/assets/images/home/copy.svg'
-import TokenKlineChart from '@/components/token/TokenKlineChart.vue'
+import TokenKlineChart, { loadChartLib } from '@/components/token/TokenKlineChart.vue'
 import TokenTradesPanel from '@/components/token/TokenTradesPanel.vue'
 import TokenHoldersPanel from '@/components/token/TokenHoldersPanel.vue'
 import TokenPoolsPanel from '@/components/token/TokenPoolsPanel.vue'
@@ -344,6 +344,10 @@ export default {
         { key: 'info', label: this.$t('trade.tabInfo') }
       ]
     }
+  },
+  created() {
+    // fetch the chart library in parallel with the token detail instead of after it
+    loadChartLib().catch(() => {})
   },
   watch: {
     routeKey: {

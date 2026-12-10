@@ -24,14 +24,13 @@
       </div>
       <div v-else-if="!hasBars" class="kline__mask">
         <span class="kline__empty">{{ error ? lt('failed') : lt('empty') }}</span>
-        <span v-if="error" class="kline__retry" @click="load">{{ $t('common.retry') }}</span>
+        <span v-if="error" class="kline__retry" @click="retry">{{ $t('common.retry') }}</span>
       </div>
     </div>
   </div>
 </template>
 
 <script>
-import { createChart, CandlestickSeries, HistogramSeries, CrosshairMode } from 'lightweight-charts'
 import { getKline } from '@/api/token'
 import { formatPrice, formatAmount } from '@/utils/format'
 
@@ -48,6 +47,9 @@ const LOCAL = {
 }
 
 const pad2 = (n) => String(n).padStart(2, '0')
+
+/** lightweight-charts (~160KB) is split out of the Trade chunk; Trade.vue starts this download early. */
+export const loadChartLib = () => import(/* webpackChunkName: "charts" */ 'lightweight-charts')
 
 /** API bars are newest-first strings; chart wants ascending, unique, numeric */
 const normalizeBars = (list) => {
@@ -83,7 +85,7 @@ export default {
   data() {
     return {
       interval: '1m',
-      loading: false,
+      loading: true,
       error: false,
       hasBars: false,
       legend: null
@@ -100,11 +102,11 @@ export default {
     }
   },
   mounted() {
-    this.initChart()
-    this.load()
     document.addEventListener('visibilitychange', this.onVisibility)
+    this.setup()
   },
   beforeUnmount() {
+    this.destroyed = true
     this.stopPoll()
     document.removeEventListener('visibilitychange', this.onVisibility)
     if (this.chart) this.chart.remove()
@@ -114,7 +116,28 @@ export default {
     lt(key) {
       return (LOCAL[this.$i18n.locale] || LOCAL.zh)[key]
     },
-    initChart() {
+    async setup() {
+      this.loading = true
+      this.error = false
+      let lib
+      try {
+        lib = await loadChartLib()
+      } catch (e) {
+        if (!this.destroyed) {
+          this.loading = false
+          this.error = true
+        }
+        return
+      }
+      if (this.destroyed) return
+      this.initChart(lib)
+      this.load()
+    },
+    retry() {
+      if (this.chart) this.load()
+      else this.setup()
+    },
+    initChart({ createChart, CandlestickSeries, HistogramSeries, CrosshairMode }) {
       const priceFormatter = (p) => formatPrice(p, { prefix: '' })
       this.chart = createChart(this.$refs.chart, {
         autoSize: true,
