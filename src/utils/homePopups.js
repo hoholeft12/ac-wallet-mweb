@@ -8,8 +8,12 @@
  */
 import { stripHtml } from './sanitizeHtml'
 
-/** Site origin for relative `/h5/...` activity links (same as Flutter AppConfig.baseUrl). */
-export const SITE_ORIGIN = 'https://api.ququ.bid'
+/**
+ * Site origin for relative `/h5/...` activity links (same as Flutter AppConfig.baseUrl).
+ * The H5 pages are only served from the API host (the mweb host has no /h5), so this is not
+ * `location.origin`; override with VUE_APP_SITE_ORIGIN if that ever moves.
+ */
+export const SITE_ORIGIN = process.env.VUE_APP_SITE_ORIGIN || 'https://api.ququ.bid'
 
 const KEY_ANNOUNCEMENT_DISMISSED = 'astracore_home_announcement_dismissed'
 const KEY_ACTIVITY_DISMISSED = 'astracore_home_activity_dismissed'

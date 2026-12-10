@@ -130,7 +130,7 @@ import { ActionSheet, showConfirmDialog, showToast } from 'vant'
 import placeholder from '@/assets/images/home/token_placeholder_dark.svg'
 import TradePresetSheet from '@/components/trade/TradePresetSheet.vue'
 import SecurityPasswordSheet from '@/components/common/SecurityPasswordSheet.vue'
-import { createTradeOrder, getGasPrice, getNativeCoinInfo, getTradeQuote, getUserBalances, ORDER_TYPE } from '@/api/trade'
+import { createTradeOrder, getGasPrice, getNativeCoinInfo, getTradeQuote, getBalances, ORDER_TYPE } from '@/api/trade'
 import { getToken } from '@/utils/request'
 import { chainIcon } from '@/utils/chain'
 import { formatAmount, formatPrice, formatSignedPercent, shortAddress, trendOf } from '@/utils/format'
@@ -435,7 +435,7 @@ export default {
       const chain = this.chain
       this.wallets = await loadWallets()
       try {
-        const res = await getUserBalances({}, { silent: true })
+        const res = await getBalances({ silent: true })
         if (chain !== this.chain || !res || !res.ok || !res.data) return
         const byAddress = {}
         const bySymbol = {}

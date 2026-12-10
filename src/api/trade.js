@@ -92,11 +92,5 @@ export const getNativeCoinInfo = (config = {}) =>
 export const getNativePrice = (chain, params = { price_change: false }, config = {}) =>
   request({ url: `/token/${chain}/native`, method: 'GET', params, ...config })
 
-/** 托管钱包列表（需登录），data: [{ id, group_id, name, chain, address }] */
-export const getWallets = (config = {}) => request({ url: '/wallet', method: 'GET', ...config })
-
-/**
- * 余额（需登录），data: { [group_id]: [{ chain, address, assets: [{ address, symbol, decimals, amount, usd_amount }] }] }
- */
-export const getUserBalances = (params, config = {}) =>
-  request({ url: '/user/balances', method: 'GET', params, ...config })
+/** 托管钱包列表 / 余额（需登录）：与资产页共用同一份接口定义 */
+export { getWallets, getBalances } from '@/api/assets'
