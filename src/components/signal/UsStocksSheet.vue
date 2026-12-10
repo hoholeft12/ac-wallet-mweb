@@ -125,6 +125,8 @@ export default {
       chains: CHAINS,
       chain: 'all',
       list: [],
+      /** next page index; /board/us-stocks `offset` is a 0-based page number */
+      page: 0,
       total: 0,
       loading: false,
       loadingMore: false,
@@ -161,6 +163,7 @@ export default {
         this.moreError = false
         this.finished = false
         this.list = []
+        this.page = 0
         this.total = 0
       } else {
         this.loadingMore = true
@@ -171,7 +174,7 @@ export default {
             chain: this.chain,
             period: '24h',
             sort_order: 'desc',
-            offset: this.list.length,
+            offset: this.page,
             limit: PAGE_SIZE
           },
           { silent: true }
@@ -183,6 +186,7 @@ export default {
         const seen = new Set(this.list.map((t) => `${t.chain}:${t.address}`))
         const next = items.filter((t) => t && t.address && !seen.has(`${t.chain}:${t.address}`))
         this.list = this.list.concat(next)
+        this.page += 1
         this.total = Number(data.total) || 0
         this.finished = items.length < PAGE_SIZE || (this.total > 0 && this.list.length >= this.total)
       } catch (e) {

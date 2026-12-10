@@ -62,7 +62,9 @@ export default {
         )
         if (!res || !res.ok) throw new Error('trades')
         const rows = (res.data && res.data.list) || []
-        this.list.push(...rows.map(this.toRow))
+        // new trades shift later pages, so a page can repeat rows already shown (duplicate :key)
+        const seen = new Set(this.list.map((r) => r.key))
+        this.list.push(...rows.map(this.toRow).filter((r) => !seen.has(r.key) && seen.add(r.key)))
         this.page += 1
         if (rows.length < LIMIT) this.finished = true
       } catch (e) {

@@ -100,10 +100,16 @@ export default {
           }
           this.$emit('total', (data.counts && data.counts.all) || this.total)
         }
-        const start = this.list.length
-        this.list.push(...rows.map((h, i) => this.toRow(h, start + i + 1)))
+        // balances move between requests, so a holder can show up on two pages (duplicate :key)
+        const seen = new Set(this.list.map((r) => r.address))
+        const start = this.page * LIMIT
+        this.list.push(
+          ...rows
+            .map((h, i) => this.toRow(h, start + i + 1))
+            .filter((r) => !seen.has(r.address) && seen.add(r.address))
+        )
         this.page += 1
-        if (rows.length < LIMIT || this.list.length >= this.total) this.finished = true
+        if (rows.length < LIMIT || (this.total > 0 && this.list.length >= this.total)) this.finished = true
       } catch (e) {
         this.error = true
       } finally {

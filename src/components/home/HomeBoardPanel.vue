@@ -183,6 +183,8 @@ export default {
       sortField: '',
       sortOrder: 'desc',
       list: [],
+      /** next page index; /board `offset` is a 0-based page number, not a row offset */
+      page: 0,
       total: 0,
       loading: false,
       finished: false,
@@ -261,6 +263,7 @@ export default {
       const seq = reset ? ++this.seq : this.seq
       if (reset) {
         this.list = []
+        this.page = 0
         this.total = 0
         this.finished = false
         this.error = false
@@ -281,7 +284,7 @@ export default {
         period: this.period,
         sort_order: this.sortField ? this.sortOrder : 'desc',
         honeypot: false,
-        offset: this.list.length,
+        offset: this.page,
         limit: PAGE_SIZE
       }
       if (this.sortField) params.sort_field = this.sortField
@@ -295,6 +298,7 @@ export default {
         const items = Array.isArray(data.list) ? data.list : []
         const seen = new Set(this.list.map((t) => `${t.chain}:${t.address}`))
         this.list = this.list.concat(items.filter((t) => !seen.has(`${t.chain}:${t.address}`)))
+        this.page += 1
         this.total = Number(data.total) || 0
         this.finished = items.length < PAGE_SIZE || (this.total > 0 && this.list.length >= this.total)
       } catch (e) {

@@ -224,6 +224,8 @@ export default {
       /** per-chain launchpad selection; empty / missing = all enabled */
       selected: {},
       items: [],
+      /** next page index for loadMore; /board/meme `offset` is a 0-based page number, not a row offset */
+      page: 0,
       total: 0,
       loading: true,
       loadingMore: false,
@@ -379,6 +381,8 @@ export default {
         const data = res.data || {}
         const list = (Array.isArray(data.list) ? data.list : []).filter((t) => !t.chain || t.chain === chain)
         this.items = list
+        // rows already on screen cover floor(n / PAGE_SIZE) full pages; overlap is de-duplicated in loadMore
+        this.page = Math.floor(list.length / PAGE_SIZE)
         this.total = Number(data.total) || list.length
         // a short first page means there is nothing more (avoid van-list spinning on filtered rows)
         if (list.length < limit) this.total = list.length
@@ -402,7 +406,7 @@ export default {
             chain: this.chain,
             begin_bounding_curve: this.currentTab.begin,
             end_bounding_curve: this.currentTab.end,
-            offset: this.items.length,
+            offset: this.page,
             limit: PAGE_SIZE,
             trench: 1
           },
@@ -413,11 +417,11 @@ export default {
         const data = res.data || {}
         const chain = this.chain
         const seen = new Set(this.items.map(tokenKey))
-        const more = (Array.isArray(data.list) ? data.list : []).filter(
-          (t) => (!t.chain || t.chain === chain) && !seen.has(tokenKey(t))
-        )
+        const rows = Array.isArray(data.list) ? data.list : []
+        const more = rows.filter((t) => (!t.chain || t.chain === chain) && !seen.has(tokenKey(t)))
         this.items = this.items.concat(more)
-        this.total = more.length < PAGE_SIZE ? this.items.length : Number(data.total) || this.items.length
+        this.page += 1
+        this.total = rows.length < PAGE_SIZE ? this.items.length : Number(data.total) || this.items.length
       } catch (e) {
         if (seq === this.seq) this.loadMoreError = true
       } finally {
@@ -523,6 +527,7 @@ export default {
         }
       }
       this.items = [next, ...this.items].slice(0, MAX_LIVE)
+      this.page = Math.min(this.page, Math.floor(this.items.length / PAGE_SIZE))
       this.total = Math.max(this.total + 1, this.items.length)
     },
 

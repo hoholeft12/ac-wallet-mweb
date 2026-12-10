@@ -47,12 +47,14 @@
       >
         <van-list
           v-model:loading="loading"
+          v-model:error="error"
           :finished="finished"
           :finished-text="items.length ? '' : ''"
           :loading-text="$t('common.loading')"
+          :error-text="isEn ? 'Failed to load, tap to retry' : '加载失败，点击重试'"
           @load="onLoadMore"
         >
-          <div v-if="!loading && !items.length" class="page-history__empty">
+          <div v-if="!loading && !error && !items.length" class="page-history__empty">
             <p>{{ $t('assets.historyEmpty') }}</p>
           </div>
 
@@ -208,6 +210,7 @@ export default {
       offset: 0,
       loading: false,
       finished: false,
+      error: false,
       refreshing: false,
       cancelingId: '',
       seq: 0
@@ -297,6 +300,7 @@ export default {
       this.items = []
       this.offset = 0
       this.finished = false
+      this.error = false
       this.loading = false
       this.onLoadMore()
     },
@@ -305,6 +309,7 @@ export default {
       this.seq++
       this.offset = 0
       this.finished = false
+      this.error = false
       await this.fetchPage(true)
       this.refreshing = false
     },
@@ -334,15 +339,19 @@ export default {
           this.finished = true
           return
         }
-        const list = (res && res.ok && res.data && Array.isArray(res.data.list) && res.data.list) || []
-        const total = Number(res && res.data && res.data.total)
-        this.items = replace ? list : this.items.concat(list)
+        // a failed page used to look like "no records" and stop paging; show van-list's retry instead
+        if (!res || !res.ok) throw new Error('history')
+        const list = (res.data && Array.isArray(res.data.list) && res.data.list) || []
+        const total = Number(res.data && res.data.total)
+        // new records shift later pages, so a page can repeat ids already shown (duplicate :key)
+        const seen = new Set(replace ? [] : this.items.map((x) => x.id))
+        this.items = (replace ? [] : this.items).concat(list.filter((x) => !seen.has(x.id) && seen.add(x.id)))
         this.offset += 1
         if (list.length < PAGE_SIZE || (!isNaN(total) && this.items.length >= total)) {
           this.finished = true
         }
       } catch (e) {
-        if (seq === this.seq) this.finished = true
+        if (seq === this.seq) this.error = true
       } finally {
         if (seq === this.seq) this.loading = false
       }
