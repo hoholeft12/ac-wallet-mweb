@@ -387,14 +387,6 @@
     </van-popup>
 
     <van-action-sheet
-      v-model:show="showCreateSheet"
-      :actions="createActions"
-      :cancel-text="$t('common.cancel')"
-      close-on-click-action
-      @select="onSelectCreateMethod"
-    />
-
-    <van-action-sheet
       v-model:show="showWalletSheet"
       :actions="walletActions"
       :cancel-text="$t('common.cancel')"
@@ -408,7 +400,7 @@
 import { ActionSheet, Popup, showToast } from 'vant'
 import request, { setToken } from '@/utils/request'
 import { resetHomePopupSessions } from '@/utils/homePopups'
-import { isPasskeySupported, loginWithPrivyPasskey, signupWithPrivyPasskey } from '@/utils/privy'
+import { isPasskeySupported, obtainPrivyIdentityToken } from '@/utils/privy'
 import { connectInjectedWallet, connectWalletConnect, hasInjectedWallet, utf8ToHex } from '@/utils/walletConnect'
 import {
   errorMessage,
@@ -529,7 +521,6 @@ export default {
       showLang: false,
       showLegal: false,
       legalType: 'terms',
-      showCreateSheet: false,
       showWalletSheet: false
     }
   },
@@ -549,13 +540,6 @@ export default {
     },
     legalTitle() {
       return this.legalType === 'privacy' ? this.$t('auth.privacyPolicy') : this.$t('auth.userAgreement')
-    },
-    createActions() {
-      return [
-        { name: this.tr('auth.passkeySignup'), subname: this.tr('auth.passkeySignupSub'), value: 'passkey-signup' },
-        { name: this.tr('auth.passkeyLogin'), value: 'passkey-login' },
-        { name: this.tr('auth.deviceQuickCreate'), value: 'device' }
-      ]
     },
     walletActions() {
       return [
@@ -622,27 +606,14 @@ export default {
       this.step = 'email'
     },
 
-    onCreateWallet() {
+    async onCreateWallet() {
       if (this.busy) return
-      if (isPasskeySupported()) {
-        this.showCreateSheet = true
-      } else {
-        this.runDeviceQuickCreate()
+      if (!isPasskeySupported()) {
+        return this.runDeviceQuickCreate()
       }
-    },
-
-    onSelectCreateMethod(action) {
-      if (!action || this.busy) return
-      if (action.value === 'passkey-signup') this.runPrivyPasskey('signup')
-      else if (action.value === 'passkey-login') this.runPrivyPasskey('login')
-      else this.runDeviceQuickCreate()
-    },
-
-    async runPrivyPasskey(mode) {
-      if (this.busy) return
       this.busy = 'create'
       try {
-        const identityToken = mode === 'login' ? await loginWithPrivyPasskey() : await signupWithPrivyPasskey()
+        const identityToken = await obtainPrivyIdentityToken()
         const res = await quickRegister(
           { wallet_name: DEFAULT_WALLET_NAME, identity_token: identityToken },
           { silent: true }
@@ -655,8 +626,6 @@ export default {
       } catch (err) {
         if (err && (err.code === 'PASSKEY_CANCELLED' || err.name === 'NotAllowedError')) {
           showToast(this.tr('auth.passkeyCancelled'))
-        } else if (err && err.code === 'PASSKEY_UNSUPPORTED') {
-          showToast(this.tr('auth.passkeyUnsupported'))
         } else {
           showToast(errorMessage(err, this.tr('auth.createFailed')))
         }

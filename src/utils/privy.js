@@ -189,3 +189,28 @@ export async function loginWithPrivyPasskey() {
   if (!identityToken) throw new Error('Privy identity token missing')
   return identityToken
 }
+
+function shouldFallbackToLogin(err) {
+  const msg = String((err && err.message) || '').toLowerCase()
+  return (
+    msg.includes('already') ||
+    msg.includes('already exists') ||
+    msg.includes('already registered') ||
+    msg.includes('user already') ||
+    msg.includes('account already') ||
+    (err && err.name === 'InvalidStateError')
+  )
+}
+
+/**
+ * Matches Flutter PrivyPasskeyClient.obtainIdentityToken():
+ * Try passkey signup first; only fall back to passkey login when the credential already exists.
+ */
+export async function obtainPrivyIdentityToken() {
+  try {
+    return await signupWithPrivyPasskey()
+  } catch (err) {
+    if (!shouldFallbackToLogin(err)) throw err
+    return loginWithPrivyPasskey()
+  }
+}
