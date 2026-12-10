@@ -12,7 +12,6 @@
 </template>
 
 <script>
-import { showToast } from 'vant'
 import HomeAnnouncementDialog from './HomeAnnouncementDialog.vue'
 import HomeActivityDialog from './HomeActivityDialog.vue'
 import HomeContentDetailSheet from './HomeContentDetailSheet.vue'
@@ -178,7 +177,9 @@ export default {
       // New tabs must open inside the click gesture or the popup blocker eats them.
       else if (action && action.url) window.open(action.url, '_blank', 'noopener')
       else if (action && action.route) this.pendingRoute = action.route
-      else if (activity.jumpType === 'invite') showToast(this.$t('popup.unsupported'))
+      else if (activity.jumpType === 'invite') {
+        window.open('https://invite.astracorewallet.app/h5/download', '_blank', 'noopener')
+      }
       this.activityShow = false
     },
 

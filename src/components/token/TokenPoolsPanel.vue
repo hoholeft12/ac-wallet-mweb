@@ -112,7 +112,7 @@ export default {
       }
     },
     async copy(addr) {
-      showToast((await copyText(addr)) ? '池子地址已复制' : '复制失败')
+      showToast((await copyText(addr)) ? this.$t('common.copySuccess') : this.$t('common.copyFailed'))
     },
     onLogoError(e) {
       if (e.target.src !== placeholder) e.target.src = placeholder

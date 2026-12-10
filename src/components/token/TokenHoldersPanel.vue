@@ -125,7 +125,7 @@ export default {
       }
     },
     async copy(addr) {
-      showToast((await copyText(addr)) ? '地址已复制' : '复制失败')
+      showToast((await copyText(addr)) ? this.$t('common.copySuccess') : this.$t('common.copyFailed'))
     }
   }
 }

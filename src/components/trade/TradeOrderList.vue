@@ -133,7 +133,7 @@ export default {
       try {
         const res = await cancelTradeOrder(o.id)
         if (res && res.ok) {
-          showToast('已撤单')
+          showToast(this.$i18n.locale === 'en' ? 'Order canceled' : '已撤单')
           this.load()
         }
       } catch (e) {

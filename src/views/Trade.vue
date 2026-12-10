@@ -178,6 +178,7 @@ import { formatAmount, formatPrice, formatSignedPercent, formatNumber, trendOf, 
 import { chainIcon, chainLabel } from '@/utils/chain'
 import { copyText } from '@/utils/clipboard'
 import { DEFAULT_PAIR } from '@/utils/trade'
+import ws from '@/utils/ws'
 
 const LAST_TOKEN_KEY = 'astracore_last_trade_token'
 const WINDOWS = ['5m', '1h', '4h', '24h']
@@ -354,7 +355,27 @@ export default {
       }
     }
   },
+  beforeUnmount() {
+    this.unsubPrice()
+  },
   methods: {
+    unsubPrice() {
+      if (this._unsubPrice) {
+        this._unsubPrice()
+        this._unsubPrice = null
+      }
+    },
+    subscribePrice(detail) {
+      this.unsubPrice()
+      const topic = detail && detail.topics && detail.topics.price_info
+      if (!topic) return
+      const addr = this.address
+      this._unsubPrice = ws.subscribe(topic, (payload) => {
+        if (addr !== this.address || !payload) return
+        const p = payload.price != null ? payload.price : payload.last_price_usd
+        if (Number(p) > 0) this.livePrice = String(p)
+      })
+    },
     /** ?chain=&address= wins (and is remembered), then the last viewed token, then WBNB on BSC */
     resolveToken() {
       const q = this.$route.query
@@ -380,6 +401,7 @@ export default {
       }
     },
     reset() {
+      this.unsubPrice()
       this.detail = null
       this.livePrice = null
       this.activeWindow = '24h'
@@ -398,6 +420,7 @@ export default {
         if (addr !== this.address) return
         if (res && res.ok && res.data) {
           this.detail = res.data
+          this.subscribePrice(res.data)
           this.flushPendingSide()
         } else {
           showToast((res && res.error && res.error.message) || this.$t('trade.loadFailed'))
