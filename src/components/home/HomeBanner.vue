@@ -56,18 +56,20 @@ export default {
   position: relative;
   margin: 0 32px;
   border-radius: 24px;
-  background: var(--bg-card);
+  background: #000000;
   overflow: hidden;
   transform: translateZ(0);
 
   &__swipe {
     height: 280px;
+    background: #000000;
   }
   &__img {
     display: block;
     width: 100%;
-    height: 280px;
+    height: auto;
     object-fit: cover;
+    object-position: top center;
   }
   &__dots {
     position: absolute;

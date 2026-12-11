@@ -13,7 +13,7 @@ export const getTokenDetail = (chain, address, config = {}) =>
  * pools 传详情里的 inner_pool,outer_pool，后端会合并内外盘 K 线。
  */
 export const getKline = (params, config = {}) =>
-  request({ url: '/k-line', method: 'GET', params, ...config })
+  request({ url: '/k-line', method: 'GET', params, plain: true, ...config })
 
 /**
  * 持有人，按余额从高到低。

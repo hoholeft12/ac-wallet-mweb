@@ -140,8 +140,10 @@ import TokenRow from './TokenRow.vue'
 import { getBoard, getBoardTabs } from '@/api/home'
 import { getToken } from '@/utils/request'
 import { chainLabel, DEFAULT_BOARD_CHAINS } from '@/utils/chain'
+import ws from '@/utils/ws'
 
 const PAGE_SIZE = 20
+const MAX_WS_SUBS = 40
 const PERIODS = ['1m', '5m', '1h', '6h', '24h'].map((value) => ({ value, labelKey: `home.period${value}` }))
 
 /** Board-only copy that has no key in the shared i18n messages yet. */
@@ -219,9 +221,84 @@ export default {
     }
   },
   mounted() {
+    this._priceUnsubs = new Map()
+    this._flashTimers = new Map()
     this.refresh()
   },
+  beforeUnmount() {
+    this.clearPriceSubs()
+  },
   methods: {
+    clearPriceSubs() {
+      if (this._priceUnsubs) {
+        this._priceUnsubs.forEach((unsub) => unsub())
+        this._priceUnsubs.clear()
+      }
+      if (this._flashTimers) {
+        this._flashTimers.forEach((t) => clearTimeout(t))
+        this._flashTimers.clear()
+      }
+    },
+    syncPriceSubs() {
+      if (!this._priceUnsubs) this._priceUnsubs = new Map()
+      const targetTopics = new Map()
+      const max = Math.min(this.list.length, MAX_WS_SUBS)
+      for (let i = 0; i < max; i += 1) {
+        const item = this.list[i]
+        if (!item || !item.chain || !item.address) continue
+        const topic = `price_${String(item.chain).toLowerCase()}_${item.address}`
+        targetTopics.set(topic, `${item.chain}:${item.address}`)
+      }
+      // Unsubscribe topics no longer in the active window
+      this._priceUnsubs.forEach((unsub, topic) => {
+        if (!targetTopics.has(topic)) {
+          unsub()
+          this._priceUnsubs.delete(topic)
+        }
+      })
+      // Subscribe new topics
+      targetTopics.forEach((key, topic) => {
+        if (this._priceUnsubs.has(topic)) return
+        const unsub = ws.subscribe(topic, (payload) => {
+          this.onPriceTick(key, payload)
+        })
+        this._priceUnsubs.set(topic, unsub)
+      })
+    },
+    onPriceTick(key, payload) {
+      if (!payload) return
+      const nextRaw = payload.price != null ? payload.price : payload.last_price_usd
+      const nextNum = Number(nextRaw)
+      if (!(nextNum > 0)) return
+      const idx = this.list.findIndex((t) => `${t.chain}:${t.address}` === key)
+      if (idx < 0) return
+      const prev = this.list[idx]
+      const prevNum = Number(prev.last_price_usd)
+      const flash = prevNum > 0 && nextNum !== prevNum ? (nextNum > prevNum ? 'up' : 'down') : prev._flash || ''
+      const updated = { ...prev, last_price_usd: String(nextRaw), _flash: flash }
+      // Recalculate active period change if base price is available
+      const agoKey = `price_${this.period}_ago`
+      const baseNum = Number(prev[agoKey])
+      if (baseNum > 0) {
+        updated[`price_change_${this.period}`] = (((nextNum - baseNum) / baseNum) * 100).toFixed(2)
+      }
+      const supply = Number(prev.total_supply)
+      if (supply > 0 && prev.market_cap) {
+        updated.market_cap = String(supply * nextNum)
+      }
+      this.list.splice(idx, 1, updated)
+      if (flash) {
+        if (this._flashTimers.has(key)) clearTimeout(this._flashTimers.get(key))
+        const timer = setTimeout(() => {
+          this._flashTimers.delete(key)
+          const i = this.list.findIndex((t) => `${t.chain}:${t.address}` === key)
+          if (i >= 0 && this.list[i]._flash) {
+            this.list.splice(i, 1, { ...this.list[i], _flash: '' })
+          }
+        }, 650)
+        this._flashTimers.set(key, timer)
+      }
+    },
     chainLabel,
     tx(key) {
       return (LOCAL_TEXT[this.$i18n.locale] || LOCAL_TEXT.zh)[key] || LOCAL_TEXT.zh[key] || key
@@ -297,6 +374,7 @@ export default {
         this.list = this.list.concat(items.filter((t) => !seen.has(`${t.chain}:${t.address}`)))
         this.total = Number(data.total) || 0
         this.finished = items.length < PAGE_SIZE || (this.total > 0 && this.list.length >= this.total)
+        this.syncPriceSubs()
       } catch (e) {
         if (seq !== this.seq) return
         if (this.list.length) {

@@ -9,8 +9,8 @@
         <div class="page-trade__symbol" @click="tokenSheet = true">
           <span class="page-trade__symbol-text">{{ (detail && detail.symbol) || '--' }}</span>
           <span class="page-trade__chain-tag">{{ chainText }}</span>
-          <svg class="page-trade__chevron" viewBox="0 0 12 12" width="28" height="28" fill="none">
-            <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <svg class="page-trade__chevron" viewBox="0 0 12 12" fill="none">
+            <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </div>
         <div class="page-trade__addr" @click="copyAddress">
@@ -20,18 +20,18 @@
         </div>
       </div>
       <span class="page-trade__icon" :class="{ 'is-fav': favorite }" @click="toggleFavorite">
-        <svg viewBox="0 0 24 24" width="40" height="40">
+        <svg viewBox="0 0 24 24">
           <path
             d="M12 3.2l2.6 5.5 6 .8-4.4 4.1 1.1 5.9L12 16.6l-5.3 2.9 1.1-5.9-4.4-4.1 6-.8z"
             :fill="favorite ? '#FA9D3B' : 'none'"
             :stroke="favorite ? '#FA9D3B' : 'currentColor'"
-            stroke-width="1.5"
+            stroke-width="1.6"
             stroke-linejoin="round"
           />
         </svg>
       </span>
       <span class="page-trade__icon" @click="share">
-        <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 15V3.5M7.5 8L12 3.5 16.5 8" />
           <path d="M5 12.5v6.5a1.5 1.5 0 001.5 1.5h11a1.5 1.5 0 001.5-1.5v-6.5" />
         </svg>
@@ -92,7 +92,14 @@
         </div>
       </section>
 
-      <token-kline-chart :key="`k-${address}`" :chain="chain" :address="address" :pools="klinePools" @tick="onTick" />
+      <token-kline-chart
+        :key="`k-${address}`"
+        :chain="chain"
+        :address="address"
+        :pools="klinePools"
+        @tick="onTick"
+        @bars="sparkline = $event"
+      />
 
       <nav class="tabs">
         <span
@@ -157,6 +164,19 @@
       :price="price"
       :side="quickSide"
     />
+
+    <token-share-sheet
+      v-if="detail"
+      v-model:show="shareShow"
+      :detail="detail"
+      :chain="chain"
+      :address="address"
+      :live-price="price"
+      :change24h="change24h"
+      :holder-count="holderCount"
+      :sparkline="sparkline"
+      :share-url="shareUrl()"
+    />
   </div>
 </template>
 
@@ -169,6 +189,7 @@ import TokenTradesPanel from '@/components/token/TokenTradesPanel.vue'
 import TokenHoldersPanel from '@/components/token/TokenHoldersPanel.vue'
 import TokenPoolsPanel from '@/components/token/TokenPoolsPanel.vue'
 import TokenInfoPanel from '@/components/token/TokenInfoPanel.vue'
+import TokenShareSheet from '@/components/token/TokenShareSheet.vue'
 import TradeOrderList from '@/components/trade/TradeOrderList.vue'
 import TradeTokenSheet from '@/components/trade/TradeTokenSheet.vue'
 import TradeQuickSheet from '@/components/trade/TradeQuickSheet.vue'
@@ -210,6 +231,7 @@ export default {
     TokenHoldersPanel,
     TokenPoolsPanel,
     TokenInfoPanel,
+    TokenShareSheet,
     TradeOrderList,
     TradeTokenSheet,
     TradeQuickSheet
@@ -233,6 +255,8 @@ export default {
       tokenSheet: false,
       quickShow: false,
       quickSide: 'buy',
+      shareShow: false,
+      sparkline: [],
       /** ?side=buy|sell deep link: open the quick sheet once the detail is loaded */
       pendingSide: ''
     }
@@ -411,6 +435,8 @@ export default {
       this.holderTotal = null
       this.favorite = false
       this.quickShow = false
+      this.shareShow = false
+      this.sparkline = []
     },
     async loadDetail() {
       const addr = this.address
@@ -466,18 +492,9 @@ export default {
       const { href } = this.$router.resolve({ path: '/trade', query: { chain: this.chain, address: this.address } })
       return `${window.location.origin}${window.location.pathname}${href}`
     },
-    async share() {
-      const url = this.shareUrl()
-      const title = this.detail ? `${this.detail.symbol} ${this.priceText}` : document.title
-      if (navigator.share) {
-        try {
-          await navigator.share({ title, url })
-          return
-        } catch (e) {
-          if (e && e.name === 'AbortError') return
-        }
-      }
-      showToast((await copyText(url)) ? this.$t('trade.shareCopied') : this.$t('common.copyFailed'))
+    share() {
+      if (!this.detail) return
+      this.shareShow = true
     },
     async copyAddress() {
       showToast((await copyText(this.address)) ? this.$t('common.copySuccess') : this.$t('common.copyFailed'))
@@ -538,7 +555,7 @@ $action-gap: 12px;
     display: flex;
     align-items: center;
     height: calc(#{$nav-h} + var(--safe-top));
-    padding: var(--safe-top) 16px 0 32px;
+    padding: var(--safe-top) 32px 0 32px;
     box-sizing: border-box;
     background: var(--bg);
   }
@@ -549,32 +566,43 @@ $action-gap: 12px;
     justify-content: center;
     width: 64px;
     height: 64px;
+    border-radius: 50%;
+    background: var(--bg-card);
     color: var(--text-primary);
+    svg {
+      width: 30px;
+      height: 30px;
+    }
+    &:active {
+      background: var(--bg-elevated);
+    }
     & + & {
-      margin-left: 8px;
+      margin-left: 16px;
     }
   }
   &__avatar {
     position: relative;
+    display: flex;
+    align-items: center;
     flex-shrink: 0;
-    width: 68px;
-    height: 64px;
+    width: 58px;
+    height: 58px;
     margin-right: 16px;
   }
   &__logo {
     display: block;
-    width: 64px;
-    height: 64px;
+    width: 56px;
+    height: 56px;
     border-radius: 50%;
     background: var(--bg-card);
     object-fit: cover;
   }
   &__chain {
     position: absolute;
-    left: 40px;
-    top: 38px;
-    width: 28px;
-    height: 28px;
+    right: -2px;
+    bottom: -2px;
+    width: 22px;
+    height: 22px;
     border: 2px solid var(--bg);
     border-radius: 50%;
     background: var(--bg);
@@ -582,6 +610,9 @@ $action-gap: 12px;
   &__title {
     flex: 1;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
   }
   &__symbol {
     display: inline-flex;
@@ -589,7 +620,7 @@ $action-gap: 12px;
     max-width: 100%;
     font-size: 28px;
     font-weight: 600;
-    line-height: 36px;
+    line-height: 32px;
     color: var(--text-primary);
     white-space: nowrap;
   }
@@ -600,41 +631,43 @@ $action-gap: 12px;
   }
   &__chain-tag {
     flex-shrink: 0;
-    margin-left: 12px;
+    margin-left: 10px;
     padding: 0 10px;
     border-radius: 6px;
     background: var(--bg-elevated);
     font-size: 18px;
     font-weight: 400;
-    line-height: 28px;
+    line-height: 26px;
     color: var(--text-secondary);
   }
   &__chevron {
     flex-shrink: 0;
-    margin-left: 6px;
+    width: 20px;
+    height: 20px;
+    margin-left: 4px;
     color: var(--text-secondary);
   }
   &__addr {
     display: flex;
     align-items: center;
-    margin-top: 4px;
-    font-size: 22px;
-    line-height: 30px;
+    margin-top: 2px;
+    font-size: 20px;
+    line-height: 24px;
     color: var(--text-tertiary);
     white-space: nowrap;
   }
   &__bonding {
-    margin-right: 12px;
+    margin-right: 10px;
     padding: 0 8px;
     border-radius: 6px;
     background: rgba(3, 195, 118, 0.14);
     font-size: 18px;
-    line-height: 28px;
+    line-height: 26px;
     color: var(--up);
   }
   &__copy {
-    width: 24px;
-    height: 24px;
+    width: 20px;
+    height: 20px;
     margin-left: 6px;
     opacity: 0.7;
   }

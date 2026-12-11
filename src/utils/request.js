@@ -25,6 +25,12 @@ const service = axios.create({
 
 service.interceptors.request.use((config) => {
   config.headers = config.headers || {}
+  // Public endpoints whose CORS allow-headers omit X-Source/X-Device-ID (e.g. /k-line)
+  // use `plain: true` so the browser sends a CORS simple request without preflight.
+  if (config.plain) {
+    delete config.headers['Content-Type']
+    return config
+  }
   config.headers['X-Source'] = 'web'
   config.headers['X-Device-ID'] = getDeviceId()
   const token = getToken()
@@ -72,6 +78,6 @@ service.interceptors.response.use(
 /**
  * request({ url, method, params, data, headers, silent })
  */
-export default ({ url, method = 'GET', params, data, headers, silent }) => {
-  return service({ url, method, params, data, headers, silent })
+export default ({ url, method = 'GET', params, data, headers, silent, plain }) => {
+  return service({ url, method, params, data, headers, silent, plain })
 }

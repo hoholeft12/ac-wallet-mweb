@@ -79,7 +79,7 @@ export default {
     /** inner_pool,outer_pool from detail; merged into token bars by the API */
     pools: { type: String, default: '' }
   },
-  emits: ['tick'],
+  emits: ['tick', 'bars'],
   data() {
     return {
       interval: '1m',
@@ -208,6 +208,10 @@ export default {
           this.chart.timeScale().fitContent()
         }
         if (this.lastBar) this.$emit('tick', this.lastBar.close)
+        this.$emit(
+          'bars',
+          bars.slice(-48).map((b) => b.close)
+        )
         this.startPoll()
       } catch (e) {
         if (seq !== this.seq) return
