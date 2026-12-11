@@ -61,19 +61,21 @@ export default {
   transform: translateZ(0);
 
   &__swipe {
-    height: 280px;
+    height: 168px;
+    background: var(--bg-card);
   }
   &__img {
     display: block;
     width: 100%;
-    height: 280px;
+    height: 100%;
     object-fit: cover;
+    object-position: center;
   }
   &__dots {
     position: absolute;
     left: 0;
     right: 0;
-    bottom: 20px;
+    bottom: 16px;
     display: flex;
     justify-content: center;
     gap: 10px;
@@ -86,7 +88,7 @@ export default {
     background: rgba(255, 255, 255, 0.35);
     transition: width 0.2s;
     &.is-active {
-      width: 28px;
+      width: 16px;
       background: var(--accent);
     }
   }

@@ -12,7 +12,7 @@
         <span class="token-row__sub-item">{{ volume }}</span>
       </div>
     </div>
-    <div class="token-row__price">{{ price }}</div>
+    <div class="token-row__price" :class="priceFlashClass">{{ price }}</div>
     <div class="token-row__change" :class="changeClass">
       <span :style="changeFontStyle">{{ changeText }}</span>
     </div>
@@ -49,6 +49,11 @@ export default {
     },
     price() {
       return formatPrice(this.token.last_price_usd, { prefix: '' })
+    },
+    priceFlashClass() {
+      if (this.token._flash === 'up') return 'is-flash-up'
+      if (this.token._flash === 'down') return 'is-flash-down'
+      return ''
     },
     change() {
       const v = this.token[`price_change_${this.period}`]
@@ -152,6 +157,14 @@ export default {
     text-align: right;
     white-space: nowrap;
     text-overflow: ellipsis;
+    transition: color 0.25s ease;
+
+    &.is-flash-up {
+      color: var(--up);
+    }
+    &.is-flash-down {
+      color: var(--down);
+    }
   }
 
   &__change {

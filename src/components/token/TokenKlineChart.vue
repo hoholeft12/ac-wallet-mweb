@@ -33,6 +33,8 @@
 <script>
 import { getKline } from '@/api/token'
 import { formatPrice, formatAmount } from '@/utils/format'
+import { klineTopicOf } from '@/utils/tokenRealtime'
+import wsClient from '@/utils/ws'
 
 const UP = '#03C376'
 const DOWN = '#FA5151'
@@ -79,9 +81,11 @@ export default {
     chain: { type: String, required: true },
     address: { type: String, required: true },
     /** inner_pool,outer_pool from detail; merged into token bars by the API */
-    pools: { type: String, default: '' }
+    pools: { type: String, default: '' },
+    /** GET /token topics object — used for kline WS subscribe */
+    topics: { type: Object, default: null }
   },
-  emits: ['tick'],
+  emits: ['tick', 'bars'],
   data() {
     return {
       interval: '1m',
@@ -94,11 +98,20 @@ export default {
   computed: {
     intervals() {
       return INTERVALS.map((value) => ({ value, label: this.$t(`trade.interval${value}`) }))
+    },
+    detailProxy() {
+      return this.topics ? { topics: this.topics } : null
     }
   },
   watch: {
     address() {
       this.load()
+    },
+    topics: {
+      deep: true,
+      handler() {
+        this.syncWs()
+      }
     }
   },
   mounted() {
@@ -108,6 +121,7 @@ export default {
   beforeUnmount() {
     this.destroyed = true
     this.stopPoll()
+    this.unsubWs()
     document.removeEventListener('visibilitychange', this.onVisibility)
     if (this.chart) this.chart.remove()
     this.chart = null
@@ -200,6 +214,35 @@ export default {
       this.interval = value
       this.load()
     },
+    syncWs() {
+      this.unsubWs()
+      const topic = klineTopicOf(this.detailProxy, this.interval, this.address)
+      if (!topic) return
+      this._wsOff = wsClient.subscribe(topic, (payload) => {
+        if (!payload || !this.chart) return
+        const bar = {
+          time: Number(payload.datetime),
+          open: Number(payload.open),
+          high: Number(payload.high),
+          low: Number(payload.low),
+          close: Number(payload.close),
+          vol: Number(payload.vol) || 0
+        }
+        if (!(bar.time > 0) || !(bar.close > 0)) return
+        if (this.lastBar && bar.time < this.lastBar.time) return
+        this.candles.update(bar)
+        this.volume.update(volumePoint(bar))
+        this.lastBar = bar
+        this.hasBars = true
+        this.$emit('tick', bar.close)
+      })
+    },
+    unsubWs() {
+      if (this._wsOff) {
+        this._wsOff()
+        this._wsOff = null
+      }
+    },
     params(limit) {
       const p = {
         token_address: this.address,
@@ -231,6 +274,11 @@ export default {
           this.chart.timeScale().fitContent()
         }
         if (this.lastBar) this.$emit('tick', this.lastBar.close)
+        this.$emit(
+          'bars',
+          bars.slice(-48).map((b) => b.close)
+        )
+        this.syncWs()
         this.startPoll()
       } catch (e) {
         if (seq !== this.seq) return

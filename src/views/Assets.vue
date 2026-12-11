@@ -10,7 +10,14 @@
       <!-- top bar: avatar (account menu) · network filter -->
       <header class="page-assets__top">
         <div class="page-assets__avatar" :class="{ 'is-online': loggedIn }" @click="onAvatar">
-          <img :src="avatarIcon" alt="" />
+          <img
+            v-if="showUserAvatar"
+            class="page-assets__avatar-img"
+            :src="userAvatar"
+            alt=""
+            @error="avatarBroken = true"
+          />
+          <img v-else :src="avatarIcon" alt="" />
         </div>
         <div class="page-assets__net" @click="showChains = true">
           <img v-if="chainFilter && chainLogo(chainFilter)" :src="chainLogo(chainFilter)" alt="" />
@@ -174,6 +181,7 @@ import AssetsCurve from '@/components/assets/AssetsCurve.vue'
 import { getBalances, getCurveRecords, getPositions, getWallets } from '@/api/assets'
 import { logout } from '@/api/auth'
 import { getToken } from '@/utils/request'
+import { clearUserProfile, loadUserProfile, userProfileState } from '@/utils/userProfile'
 import { copyText } from '@/utils/clipboard'
 import { chainIcon, chainLabel } from '@/utils/chain'
 import { formatNumber, formatPercent, formatSignedUsd, shortAddress, trendOf } from '@/utils/format'
@@ -258,6 +266,7 @@ export default {
       avatarIcon,
       chevronIcon,
       copyIcon,
+      avatarBroken: false,
       loggedIn: !!getToken(),
       tab: 'token',
       refreshing: false,
@@ -369,14 +378,29 @@ export default {
     },
     walletActions() {
       return this.groups.map((g) => ({ name: `${g.name || this.$t('assets.defaultWallet')}  ${shortAddress(g.address)}`, value: g.group_id }))
+    },
+    userAvatar() {
+      return this.loggedIn ? userProfileState.avatar : ''
+    },
+    showUserAvatar() {
+      return !!this.userAvatar && !this.avatarBroken
+    }
+  },
+  watch: {
+    userAvatar() {
+      this.avatarBroken = false
     }
   },
   created() {
-    if (this.loggedIn) this.load()
+    if (this.loggedIn) {
+      this.load()
+      loadUserProfile()
+    }
   },
   activated() {
     // keep-alive safe: re-check login state when returning from /login
     this.syncLogin()
+    if (this.loggedIn) loadUserProfile()
   },
   methods: {
     chainLogo: chainIcon,
@@ -396,12 +420,17 @@ export default {
     syncLogin() {
       const now = !!getToken()
       if (now !== this.loggedIn) {
-        if (now) this.load()
-        else this.resetAccount()
+        if (now) {
+          this.load()
+          loadUserProfile(true)
+        } else {
+          this.resetAccount()
+        }
       }
     },
 
     resetAccount() {
+      clearUserProfile()
       this.loggedIn = false
       this.loading = false
       this.loaded = false
@@ -524,7 +553,7 @@ export default {
 
     onTokenSelect(row) {
       if (!row.chain || !row.address) return showToast(this.$t('home.missingToken'))
-      this.$router.push({ path: '/trade', query: { chain: row.chain, address: row.address } })
+      this.$router.push(`/token/${encodeURIComponent(row.chain)}/${encodeURIComponent(row.address)}`)
     }
   }
 }
@@ -560,6 +589,12 @@ export default {
     background: var(--bg-card);
     img {
       width: 32px;
+    }
+    img.page-assets__avatar-img {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
     }
     &.is-online::after {
       content: '';

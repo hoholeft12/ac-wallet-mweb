@@ -1,6 +1,11 @@
 <template>
   <div class="page-home">
-    <home-top-bar @avatar="onAvatar" @search="$router.push('/search')" @wallet="$router.push('/assets')" />
+    <home-top-bar
+      :avatar-url="userAvatar"
+      @avatar="onAvatar"
+      @search="$router.push('/search')"
+      @wallet="$router.push('/assets')"
+    />
 
     <van-pull-refresh
       v-model="refreshing"
@@ -29,6 +34,7 @@ import HomeBoardPanel from '@/components/home/HomeBoardPanel.vue'
 import HomePopupsHost from '@/components/home/HomePopupsHost.vue'
 import { getBanners, getMemeSummary } from '@/api/home'
 import { getToken } from '@/utils/request'
+import { loadUserProfile, userProfileState } from '@/utils/userProfile'
 
 const BANNER_THEME = 'dark'
 
@@ -49,9 +55,18 @@ export default {
       summary: null
     }
   },
+  computed: {
+    userAvatar() {
+      return getToken() ? userProfileState.avatar : ''
+    }
+  },
   created() {
     this.loadBanners()
     this.loadSummary()
+    loadUserProfile()
+  },
+  activated() {
+    loadUserProfile()
   },
   methods: {
     async loadBanners() {
@@ -78,7 +93,12 @@ export default {
 
     async onRefresh() {
       const board = this.$refs.board
-      await Promise.allSettled([this.loadBanners(), this.loadSummary(), board ? board.refresh() : Promise.resolve()])
+      await Promise.allSettled([
+        this.loadBanners(),
+        this.loadSummary(),
+        loadUserProfile(true),
+        board ? board.refresh() : Promise.resolve()
+      ])
       this.refreshing = false
     },
 
@@ -98,7 +118,7 @@ export default {
 
     goTrade(token) {
       if (!token || !token.chain || !token.address) return showToast(this.$t('home.missingToken'))
-      this.$router.push({ path: '/trade', query: { chain: token.chain, address: token.address } })
+      this.$router.push(`/token/${encodeURIComponent(token.chain)}/${encodeURIComponent(token.address)}`)
     }
   }
 }

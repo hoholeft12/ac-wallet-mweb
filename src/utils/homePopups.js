@@ -388,7 +388,9 @@ function queryOf(link) {
   return new URLSearchParams(index >= 0 ? link.slice(index + 1) : '')
 }
 
-const tradeRoute = (chain, address) => ({ route: { path: '/trade', query: { chain, address } } })
+const tradeRoute = (chain, address) => ({
+  route: `/token/${encodeURIComponent(chain)}/${encodeURIComponent(address)}`
+})
 
 /**
  * Where an activity / message link goes on web:
