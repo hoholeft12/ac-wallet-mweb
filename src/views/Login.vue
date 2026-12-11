@@ -400,7 +400,7 @@
 import { ActionSheet, Popup, showToast } from 'vant'
 import request, { setToken } from '@/utils/request'
 import { resetHomePopupSessions } from '@/utils/homePopups'
-import { isPasskeySupported, obtainPrivyIdentityToken } from '@/utils/privy'
+import { isPasskeySupported } from '@/utils/privy'
 import { connectInjectedWallet, connectWalletConnect, hasInjectedWallet, utf8ToHex } from '@/utils/walletConnect'
 import {
   errorMessage,
@@ -606,36 +606,20 @@ export default {
       this.step = 'email'
     },
 
-    async onCreateWallet() {
+    onCreateWallet() {
       if (this.busy) return
-      if (!isPasskeySupported()) {
-        return this.runDeviceQuickCreate()
-      }
-      this.busy = 'create'
-      try {
-        const identityToken = await obtainPrivyIdentityToken()
-        const res = await quickRegister(
-          { wallet_name: DEFAULT_WALLET_NAME, identity_token: identityToken },
-          { silent: true }
-        )
-        if (res && res.ok) {
-          const msg = res.data && res.data.created ? this.$t('auth.walletCreated') : this.$t('auth.loginSuccess')
-          return this.onLoggedIn(msg)
-        }
-        showToast((res && res.error && res.error.message) || this.tr('auth.createFailed'))
-      } catch (err) {
-        if (err && (err.code === 'PASSKEY_CANCELLED' || err.name === 'NotAllowedError')) {
-          showToast(this.tr('auth.passkeyCancelled'))
-        } else {
-          showToast(errorMessage(err, this.tr('auth.createFailed')))
-        }
-      } finally {
-        this.busy = ''
-      }
+      // Full Flutter-aligned flow: Passkey ceremony → register → mnemonic backup
+      this.$router.push('/create-wallet')
     },
 
     async runDeviceQuickCreate() {
       if (this.busy) return
+      // Only used as an emergency fallback from CreateWalletProgress "other methods" path via login;
+      // Keep for non-HTTPS local debugging when user lands here somehow.
+      if (isPasskeySupported()) {
+        this.$router.push('/create-wallet')
+        return
+      }
       this.busy = 'create'
       try {
         const res = await quickRegister({ wallet_name: DEFAULT_WALLET_NAME }, { silent: true })
