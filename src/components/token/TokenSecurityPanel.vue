@@ -136,10 +136,10 @@ export default {
       return s.sell_tax_str || (has(s.sell_tax) ? `${s.sell_tax}%` : '')
     },
     buyTaxText() {
-      return has(this.buyTaxRaw) ? this.buyTaxRaw : '0%'
+      return has(this.buyTaxRaw) ? this.buyTaxRaw : '--'
     },
     sellTaxText() {
-      return has(this.sellTaxRaw) ? this.sellTaxRaw : '0%'
+      return has(this.sellTaxRaw) ? this.sellTaxRaw : '--'
     },
     isHighTax() {
       const s = this.sec || {}
@@ -174,10 +174,6 @@ export default {
 
       if (parseTax(this.buyTaxRaw) > 50 || parseTax(this.sellTaxRaw) > 50) {
         push(siren, 'hightax', 'siren', '超高交易税率', '买入或卖出税率超过 50%，交易将造成严重磨损。', 'Extreme Tax Rate', 'Buy or sell tax exceeds 50%.')
-      }
-
-      if (s.is_in_dex === false) {
-        push(siren, 'dex', 'siren', '未在 DEX 发现有效流动性', '当前未检测到正常的去中心化交易所流动性池。', 'Not Listed on DEX', 'No active decentralized exchange pool detected.')
       }
 
       if (s.is_open_source === false) {
@@ -223,9 +219,27 @@ export default {
         push(pass, 'proxy', 'pass', '非代理合约', '合约逻辑不可通过代理模式替换。', 'No Proxy', 'Not an upgradeable proxy contract.')
       }
 
-      if (s.is_blacklisted === true) {
+      if (s.self_destruct === true) {
+        push(siren, 'selfdestruct', 'siren', '合约可自毁', '合约包含自毁函数，销毁后代币将无法交易。', 'Self-Destruct', 'Contract can self-destruct; tokens would become untradable.')
+      } else if (s.self_destruct === false) {
+        push(pass, 'selfdestruct', 'pass', '无自毁函数', '未检测到合约自毁功能。', 'No Self-Destruct', 'No self-destruct function detected.')
+      }
+
+      if (s.hidden_owner === true) {
+        push(caution, 'hiddenowner', 'caution', '存在隐藏所有者', '合约可能存在隐藏的管理员权限，放弃所有权后仍可操控合约。', 'Hidden Owner', 'Contract may keep hidden owner privileges.')
+      } else if (s.hidden_owner === false) {
+        push(pass, 'hiddenowner', 'pass', '无隐藏所有者', '未检测到隐藏的管理员权限。', 'No Hidden Owner', 'No hidden owner detected.')
+      }
+
+      if (s.can_take_back_ownership === true) {
+        push(caution, 'takeback', 'caution', '可收回所有权', '已放弃的合约所有权可能被重新收回。', 'Ownership Reclaimable', 'Renounced ownership can be taken back.')
+      } else if (s.can_take_back_ownership === false) {
+        push(pass, 'takeback', 'pass', '不可收回所有权', '未检测到收回所有权的功能。', 'Ownership Not Reclaimable', 'Ownership cannot be taken back.')
+      }
+
+      if (s.is_black_listed === true) {
         push(caution, 'blacklist', 'caution', '存在黑名单机制', '合约管理员可将地址加入黑名单限制交易。', 'Blacklist Function', 'Owner can blacklist addresses.')
-      } else if (s.is_blacklisted === false) {
+      } else if (s.is_black_listed === false) {
         push(pass, 'blacklist', 'pass', '无黑名单机制', '未检测到黑名单限制功能。', 'No Blacklist', 'No blacklist function detected.')
       }
 
