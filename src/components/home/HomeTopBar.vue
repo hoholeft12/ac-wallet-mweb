@@ -2,7 +2,7 @@
   <header class="home-top-bar">
     <div class="home-top-bar__inner">
       <div class="home-top-bar__avatar" @click="$emit('avatar')">
-        <img v-if="avatarUrl" class="home-top-bar__avatar-img" :src="avatarUrl" alt="" />
+        <img v-if="showAvatar" class="home-top-bar__avatar-img" :src="avatarUrl" alt="" @error="avatarBroken = true" />
         <img v-else class="home-top-bar__avatar-mark" :src="defaultAvatar" alt="" />
       </div>
 
@@ -53,11 +53,19 @@ export default {
   },
   emits: ['avatar', 'search', 'wallet'],
   data() {
-    return { defaultAvatar, searchIcon }
+    return { defaultAvatar, searchIcon, avatarBroken: false }
   },
   computed: {
+    showAvatar() {
+      return !!this.avatarUrl && !this.avatarBroken
+    },
     langLabel() {
       return this.$i18n.locale === 'en' ? 'EN' : '中'
+    }
+  },
+  watch: {
+    avatarUrl() {
+      this.avatarBroken = false
     }
   }
 }

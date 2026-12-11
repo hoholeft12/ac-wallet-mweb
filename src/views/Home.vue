@@ -1,6 +1,11 @@
 <template>
   <div class="page-home">
-    <home-top-bar @avatar="onAvatar" @search="$router.push('/search')" @wallet="$router.push('/assets')" />
+    <home-top-bar
+      :avatar-url="userAvatar"
+      @avatar="onAvatar"
+      @search="$router.push('/search')"
+      @wallet="$router.push('/assets')"
+    />
 
     <van-pull-refresh
       v-model="refreshing"
@@ -29,6 +34,7 @@ import HomeBoardPanel from '@/components/home/HomeBoardPanel.vue'
 import HomePopupsHost from '@/components/home/HomePopupsHost.vue'
 import { getBanners, getMemeSummary } from '@/api/home'
 import { getToken } from '@/utils/request'
+import { loadUserProfile, userProfileState } from '@/utils/userProfile'
 
 const BANNER_THEME = 'dark'
 
@@ -49,9 +55,18 @@ export default {
       summary: null
     }
   },
+  computed: {
+    userAvatar() {
+      return getToken() ? userProfileState.avatar : ''
+    }
+  },
   created() {
     this.loadBanners()
     this.loadSummary()
+    loadUserProfile()
+  },
+  activated() {
+    loadUserProfile()
   },
   methods: {
     async loadBanners() {

@@ -57,6 +57,11 @@ export const logout = async (config = {}) => {
   } finally {
     clearToken()
     resetHomePopupSessions()
+    try {
+      sessionStorage.removeItem('ac_user_avatar')
+    } catch (e) {
+      // ignore
+    }
   }
 }
 
