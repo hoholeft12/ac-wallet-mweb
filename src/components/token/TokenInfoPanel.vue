@@ -130,6 +130,7 @@ import placeholder from '@/assets/images/home/token_placeholder_dark.svg'
 import { chainIcon, chainLabel } from '@/utils/chain'
 import { copyText } from '@/utils/clipboard'
 import { formatAmount, formatSignedPercent, shortAddress, trendOf } from '@/utils/format'
+import { windowSlot } from '@/utils/tokenRealtime'
 
 const has = (v) => v !== null && v !== undefined && v !== ''
 const formatCount = (v) => (has(v) ? formatAmount(v, { prefix: '' }) : '--')
@@ -185,9 +186,11 @@ export default {
       return shortAddress(this.address, 6, 4)
     },
     windowChips() {
-      const w = (this.token && this.token.windows) || {}
+      const windows = (this.token && this.token.windows) || {}
       return WINDOWS.map((item) => {
-        const raw = w[`price_change_${item.key}`] ?? (item.key === '24h' ? this.token && this.token.price_change_24h : undefined)
+        const slot = windowSlot(windows, item.key)
+        const raw =
+          slot.price_change ?? (item.key === '24h' ? this.token && this.token.price_change_24h : undefined)
         return {
           key: item.key,
           label: item.label,
@@ -197,17 +200,18 @@ export default {
       })
     },
     windowInfo() {
-      const w = (this.token && this.token.windows) || {}
+      const windows = (this.token && this.token.windows) || {}
       const k = this.activeWindow
-      const bv = Number(w[`buy_volume_${k}`] || 0)
-      const sv = Number(w[`sell_volume_${k}`] || 0)
-      const tv = w[`volume_${k}`] ?? (k === '24h' ? this.token && this.token.volume_24h : undefined)
+      const w = windowSlot(windows, k)
+      const bv = Number(w.buy_volume || 0)
+      const sv = Number(w.sell_volume || 0)
+      const tv = has(w.volume) ? w.volume : k === '24h' ? this.token && this.token.volume_24h : undefined
       const hasSplit = bv > 0 || sv > 0
       const buyVolRatio = hasSplit ? Math.max(4, Math.min(96, (bv / (bv + sv)) * 100)) : 50
 
-      const bc = Number(w[`buy_count_${k}`] || 0)
-      const sc = Number(w[`sell_count_${k}`] || 0)
-      const tc = Number(w[`tx_count_${k}`] || 0) || bc + sc
+      const bc = Number(w.buy_count || 0)
+      const sc = Number(w.sell_count || 0)
+      const tc = Number(w.tx_count || 0) || bc + sc
       const hasCountSplit = bc > 0 || sc > 0
       const buyCountRatio = hasCountSplit ? Math.max(4, Math.min(96, (bc / (bc + sc)) * 100)) : 50
 

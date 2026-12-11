@@ -84,6 +84,7 @@
           :chain="chain"
           :address="address"
           :pools="klinePools"
+          :topics="detailTopics"
           @tick="onTick"
           @bars="sparkline = $event"
         />
@@ -108,6 +109,7 @@
             :key="`t-${chain}-${address}`"
             :chain="chain"
             :address="address"
+            :tx-topic="txTopic"
           />
           <token-holders-panel
             v-if="visited.holders"
@@ -195,6 +197,7 @@ import { getToken } from '@/utils/request'
 import { copyText } from '@/utils/clipboard'
 import { chainIcon, chainLabel } from '@/utils/chain'
 import { formatAmount, formatPrice, formatSignedPercent, shortAddress, trendOf } from '@/utils/format'
+import { klinePoolsOf, priceTopicOf, transactionTopicOf, windowSlot } from '@/utils/tokenRealtime'
 import wsClient from '@/utils/ws'
 
 const has = (v) => v !== null && v !== undefined && v !== ''
@@ -255,19 +258,26 @@ export default {
       return shortAddress(this.address, 4, 4)
     },
     bonding() {
-      const p = this.detail && this.detail.progress
-      if (!has(p)) return null
-      const n = Number(p)
-      if (Number.isNaN(n) || n <= 0 || n >= 1) return null
-      return Math.round(n * 100)
+      const d = this.detail || {}
+      const curve = Number(d.bonding_curve)
+      if (curve > 0 && curve < 100) return Math.floor(curve)
+      const p = Number(d.progress)
+      if (!Number.isNaN(p) && p > 0 && p < 1) return Math.round(p * 100)
+      return null
+    },
+    detailTopics() {
+      return (this.detail && this.detail.topics) || null
+    },
+    txTopic() {
+      return transactionTopicOf(this.detail, this.address)
     },
     priceText() {
       const p = has(this.livePrice) ? this.livePrice : this.detail && this.detail.last_price_usd
       return formatPrice(p)
     },
     change24h() {
-      const d = this.detail
-      return (d && d.windows && d.windows.price_change_24h) ?? (d && d.price_change_24h)
+      const slot = windowSlot(this.detail && this.detail.windows, '24h')
+      return has(slot.price_change) ? slot.price_change : this.detail && this.detail.price_change_24h
     },
     changeText() {
       return formatSignedPercent(this.change24h)
@@ -277,17 +287,20 @@ export default {
     },
     stats() {
       const d = this.detail || {}
+      const w24 = windowSlot(d.windows, '24h')
       const holders = this.holderTotal ?? d.holder_count
+      const supply = Number(d.circulating_supply || d.total_supply)
+      const marketCap =
+        has(this.livePrice) && supply > 0 ? String(supply * Number(this.livePrice)) : d.market_cap
       return [
-        { key: 'mc', label: this.$t('trade.marketCap'), value: formatAmount(d.market_cap) },
+        { key: 'mc', label: this.$t('trade.marketCap'), value: formatAmount(marketCap) },
         { key: 'liq', label: this.$t('trade.liquidity'), value: formatAmount(d.liquidity) },
-        { key: 'vol', label: this.$t('trade.vol24h'), value: formatAmount(d.volume_24h) },
+        { key: 'vol', label: this.$t('trade.vol24h'), value: formatAmount(has(d.volume_24h) ? d.volume_24h : w24.volume) },
         { key: 'holders', label: this.$t('trade.holders'), value: formatCount(holders) }
       ]
     },
     klinePools() {
-      const list = (this.detail && this.detail.pools) || []
-      return list.map((p) => p && (p.pool_address || p.address)).filter(Boolean)
+      return klinePoolsOf(this.detail)
     },
     parentTabs() {
       return [
@@ -335,12 +348,11 @@ export default {
       this.subTab = 'trades'
       this.visited = { trades: true, holders: false, pools: false }
       this.loadDetail()
-      this.loadFavorite()
-      this.subWs()
     },
     subWs() {
-      if (!this.chain || !this.address) return
-      const topic = `token:${this.chain}:${this.address}`
+      this.unsubWs()
+      const topic = priceTopicOf(this.detail, this.chain, this.address)
+      if (!topic) return
       this._wsOff = wsClient.subscribe(topic, (data) => {
         if (!data || typeof data !== 'object') return
         const price = data.price ?? data.last_price_usd ?? data.p
@@ -366,7 +378,10 @@ export default {
         const res = await getTokenDetail(this.chain, this.address, { silent: true })
         if (res && res.ok && res.data) {
           this.detail = res.data
+          if (typeof res.data.favorited === 'boolean') this.favorite = res.data.favorited
           if (res.data.symbol) document.title = `${res.data.symbol} · AstraCore`
+          this.subWs()
+          if (getToken() && typeof res.data.favorited !== 'boolean') this.loadFavorite()
         }
       } catch (e) {
         // handled by empty state
@@ -378,7 +393,8 @@ export default {
       if (!getToken() || !this.address) return
       try {
         const res = await getTokenFavorite(this.chain, this.address, { silent: true })
-        if (res && res.ok && res.data) this.favorite = !!res.data.is_favorite
+        // Docs: response data is a boolean true/false
+        if (res && res.ok) this.favorite = !!res.data
       } catch (e) {
         // ignore
       }
@@ -394,11 +410,11 @@ export default {
       const next = !this.favorite
       try {
         const res = next
-          ? await addTokenFavorite({ token_address: this.address, chain: this.chain }, { silent: true })
+          ? await addTokenFavorite(this.chain, this.address, { silent: true })
           : await removeTokenFavorite(this.chain, this.address, { silent: true })
         if (res && res.ok) {
           this.favorite = next
-          showToast(next ? this.$t('trade.favorited') : this.$t('trade.unfavorited'))
+          showToast(next ? this.$t('trade.favAdded') : this.$t('trade.favRemoved'))
         } else {
           showToast((res && res.message) || this.$t('common.networkError'))
         }

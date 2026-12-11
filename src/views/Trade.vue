@@ -191,6 +191,7 @@ import { createTradeOrder, getGasPrice, getNativeCoinInfo, getTradeQuote, getUse
 import { getToken } from '@/utils/request'
 import { chainIcon } from '@/utils/chain'
 import { formatAmount, formatPrice, formatSignedPercent, trendOf } from '@/utils/format'
+import { priceTopicOf, transactionTopicOf, windowSlot } from '@/utils/tokenRealtime'
 import wsClient from '@/utils/ws'
 import {
   DEFAULT_PAIR,
@@ -430,8 +431,8 @@ export default {
       ]
     },
     change24h() {
-      const d = this.detail
-      return (d && d.windows && d.windows.price_change_24h) ?? (d && d.price_change_24h)
+      const slot = windowSlot(this.detail && this.detail.windows, '24h')
+      return has(slot.price_change) ? slot.price_change : this.detail && this.detail.price_change_24h
     },
     priceText() {
       return formatPrice(this.currentPrice)
@@ -456,6 +457,7 @@ export default {
     this.loadNatives()
   },
   activated() {
+    // keep-alive: refresh account / restart poll + WS when returning to Trade tab
     this.syncFromRoute()
     this.loadAccount()
     this.startPoll()
@@ -513,24 +515,42 @@ export default {
     },
     subWs() {
       this.unsubWs()
-      if (!this.chain || !this.address) return
-      const topic = `token:${this.chain}:${this.address}`
-      this._wsOff = wsClient.subscribe(topic, (data) => {
-        if (!data || typeof data !== 'object') return
-        const price = data.price ?? data.last_price_usd ?? data.p
-        if (has(price)) this.livePrice = price
-        if (this.detail) {
-          if (has(data.market_cap)) this.detail.market_cap = data.market_cap
-          if (has(data.liquidity)) this.detail.liquidity = data.liquidity
-          if (has(data.volume_24h)) this.detail.volume_24h = data.volume_24h
-          if (has(data.price_change_24h)) this.detail.price_change_24h = data.price_change_24h
-        }
-      })
+      const priceTopic = priceTopicOf(this.detail, this.chain, this.address)
+      if (priceTopic) {
+        this._wsPriceOff = wsClient.subscribe(priceTopic, (data) => {
+          if (!data || typeof data !== 'object') return
+          const price = data.price ?? data.last_price_usd ?? data.p
+          if (has(price)) this.livePrice = price
+          if (this.detail) {
+            if (has(data.market_cap)) this.detail.market_cap = data.market_cap
+            if (has(data.liquidity)) this.detail.liquidity = data.liquidity
+            if (has(data.volume_24h)) this.detail.volume_24h = data.volume_24h
+            if (has(data.price_change_24h)) this.detail.price_change_24h = data.price_change_24h
+          }
+        })
+      }
+      const txTopic = transactionTopicOf(this.detail, this.address)
+      if (txTopic) {
+        this._wsTxOff = wsClient.subscribe(txTopic, (payload) => {
+          if (!payload) return
+          const row = {
+            key: payload.id || payload.tx_hash || `${payload.timestamp}-${Math.random()}`,
+            buy: String(payload.type || '').toLowerCase() === 'buy',
+            price: formatPrice(payload.base_token_usd_price || payload.price),
+            usd: formatAmount(payload.usd_amount)
+          }
+          this.tape = [row, ...this.tape.filter((t) => t.key !== row.key)].slice(0, TAPE_ROWS)
+        })
+      }
     },
     unsubWs() {
-      if (this._wsOff) {
-        this._wsOff()
-        this._wsOff = null
+      if (this._wsPriceOff) {
+        this._wsPriceOff()
+        this._wsPriceOff = null
+      }
+      if (this._wsTxOff) {
+        this._wsTxOff()
+        this._wsTxOff = null
       }
     },
     startPoll() {
@@ -555,7 +575,11 @@ export default {
     async loadDetail(quiet = false) {
       try {
         const res = await getTokenDetail(this.chain, this.address, { silent: true })
-        if (res && res.ok && res.data) this.detail = res.data
+        if (res && res.ok && res.data) {
+          this.detail = res.data
+          // Rebind price/transaction topics once REST topics are available
+          this.subWs()
+        }
       } catch (e) {
         if (!quiet) this.detail = null
       }

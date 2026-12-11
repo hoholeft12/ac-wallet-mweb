@@ -39,19 +39,55 @@
 import { getTokenTransactions } from '@/api/token'
 import { formatAmount, formatPrice, formatTimeAgo, shortAddress } from '@/utils/format'
 import { dexLabel } from '@/utils/chain'
+import wsClient from '@/utils/ws'
 
 const LIMIT = 20
+const MAX_LIVE = 80
 
 export default {
   name: 'TokenTradesPanel',
   props: {
     chain: { type: String, required: true },
-    address: { type: String, required: true }
+    address: { type: String, required: true },
+    /** topics.transaction from token detail */
+    txTopic: { type: String, default: '' }
   },
   data() {
     return { list: [], page: 0, loading: false, finished: false, error: false }
   },
+  watch: {
+    txTopic: {
+      immediate: true,
+      handler() {
+        this.syncWs()
+      }
+    }
+  },
+  beforeUnmount() {
+    this.unsubWs()
+  },
   methods: {
+    syncWs() {
+      this.unsubWs()
+      if (!this.txTopic) return
+      this._wsOff = wsClient.subscribe(this.txTopic, (payload) => {
+        if (!payload) return
+        const row = this.toRow({
+          ...payload,
+          tx_hash: payload.id || payload.tx_hash || payload.hash,
+          type: payload.type,
+          tx_timestamp: payload.timestamp
+        })
+        if (this.list.some((r) => r.key === row.key)) return
+        this.list = [row, ...this.list].slice(0, MAX_LIVE)
+      })
+    },
+    unsubWs() {
+      if (this._wsOff) {
+        this._wsOff()
+        this._wsOff = null
+      }
+    },
     async load() {
       try {
         const res = await getTokenTransactions(
@@ -73,11 +109,12 @@ export default {
     },
     toRow(t) {
       const type = t.tx_type || t.type
+      const buy = String(type || '').toLowerCase() === 'buy'
       return {
-        key: `${t.tx_hash || t.hash}-${t.log_index || ''}-${t.trader_address}`,
-        buy: type === 'Buy',
+        key: `${t.tx_hash || t.hash || t.id}-${t.log_index || ''}-${t.trader_address || ''}`,
+        buy,
         amount: formatAmount(t.base_token_amount, { prefix: '' }),
-        time: formatTimeAgo(t.tx_timestamp || t.created_at),
+        time: formatTimeAgo(t.tx_timestamp || t.created_at || t.timestamp),
         usd: formatAmount(t.usd_amount || t.usd_total),
         price: formatPrice(t.base_token_usd_price),
         trader: shortAddress(t.trader_address),

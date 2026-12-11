@@ -93,7 +93,12 @@ export default {
 
     async onRefresh() {
       const board = this.$refs.board
-      await Promise.allSettled([this.loadBanners(), this.loadSummary(), board ? board.refresh() : Promise.resolve()])
+      await Promise.allSettled([
+        this.loadBanners(),
+        this.loadSummary(),
+        loadUserProfile(true),
+        board ? board.refresh() : Promise.resolve()
+      ])
       this.refreshing = false
     },
 
