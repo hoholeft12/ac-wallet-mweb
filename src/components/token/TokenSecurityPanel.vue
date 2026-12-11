@@ -297,14 +297,14 @@ export default {
     flex: 1;
     font-size: 22px;
     line-height: 34px;
-    color: var(--text-muted);
+    color: var(--text-tertiary);
   }
   &__refresh {
     flex-shrink: 0;
     height: 52px;
     padding: 0 20px;
     border-radius: 999px;
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border);
     background: var(--bg-card);
     color: var(--accent);
     font-size: 22px;
@@ -318,7 +318,7 @@ export default {
 .sec-empty {
   padding: 120px 32px;
   text-align: center;
-  color: var(--text-muted);
+  color: var(--text-tertiary);
   font-size: 26px;
 }
 
@@ -381,7 +381,7 @@ export default {
   }
   &__label {
     font-size: 22px;
-    color: var(--text-muted);
+    color: var(--text-tertiary);
   }
   &__val {
     font-size: 32px;
@@ -434,7 +434,7 @@ export default {
     margin-top: 6px;
     font-size: 22px;
     line-height: 34px;
-    color: var(--text-muted);
+    color: var(--text-tertiary);
   }
 }
 </style>

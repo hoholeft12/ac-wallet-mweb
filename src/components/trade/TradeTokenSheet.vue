@@ -217,7 +217,6 @@ export default {
   &__row {
     display: flex;
     align-items: center;
-    gap: 20px;
     padding: 20px 32px;
     &:active {
       background: var(--bg-elevated);
@@ -226,50 +225,68 @@ export default {
   &__avatar {
     position: relative;
     flex: none;
-    width: 64px;
-    height: 64px;
+    width: 68px;
+    height: 60px;
+    margin-right: 20px;
   }
   &__logo {
-    width: 64px;
-    height: 64px;
+    display: block;
+    width: 60px;
+    height: 60px;
     border-radius: 50%;
     object-fit: cover;
     background: var(--bg-elevated);
   }
   &__chain {
     position: absolute;
-    right: -2px;
-    bottom: -2px;
+    left: 38px;
+    top: 36px;
     width: 24px;
     height: 24px;
     border-radius: 50%;
     border: 2px solid var(--bg-card);
+    background: var(--bg-card);
+    object-fit: cover;
+    display: block;
   }
   &__info {
     flex: 1;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
   }
   &__symbol {
     font-size: 28px;
-    font-weight: 500;
+    font-weight: 600;
+    line-height: 36px;
     color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   &__name {
     margin-top: 4px;
     font-size: 22px;
+    line-height: 30px;
     color: var(--text-tertiary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   &__price {
+    flex-shrink: 0;
+    margin-left: 16px;
     text-align: right;
     font-size: 26px;
+    line-height: 36px;
     color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
   }
   &__change {
     margin-top: 4px;
     font-size: 22px;
+    line-height: 30px;
   }
 }
 </style>

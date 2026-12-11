@@ -321,8 +321,8 @@ export default {
     width: 32px;
     height: 32px;
     border-radius: 50%;
-    border: 3px solid var(--bg-page);
-    background: var(--bg-page);
+    border: 3px solid var(--bg);
+    background: var(--bg);
   }
   &__meta {
     min-width: 0;
@@ -336,7 +336,7 @@ export default {
   }
   &__name {
     font-size: 24px;
-    color: var(--text-muted);
+    color: var(--text-tertiary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -370,7 +370,7 @@ export default {
   gap: 8px;
   &__label {
     font-size: 22px;
-    color: var(--text-muted);
+    color: var(--text-tertiary);
   }
   &__val {
     font-size: 24px;
@@ -435,7 +435,7 @@ export default {
       color: var(--down);
     }
     &.flat {
-      color: var(--text-muted);
+      color: var(--text-tertiary);
     }
   }
 }
@@ -510,13 +510,13 @@ export default {
   align-items: center;
   justify-content: space-between;
   padding: 20px 0;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border);
   font-size: 24px;
   &:last-child {
     border-bottom: none;
   }
   &__label {
-    color: var(--text-muted);
+    color: var(--text-tertiary);
   }
   &__val {
     color: var(--text-primary);

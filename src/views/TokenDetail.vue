@@ -457,7 +457,7 @@ export default {
 <style lang="scss" scoped>
 .page-token {
   min-height: 100vh;
-  background: var(--bg-page);
+  background: var(--bg);
   padding-bottom: calc(136px + env(safe-area-inset-bottom));
 
   &__nav {
@@ -466,14 +466,14 @@ export default {
     z-index: 20;
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 12px;
     height: 96px;
-    padding: 0 20px 0 12px;
-    background: var(--bg-page);
+    padding: 0 16px 0 8px;
+    background: var(--bg);
   }
   &__back {
-    width: 64px;
-    height: 64px;
+    width: 56px;
+    height: 56px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -481,44 +481,53 @@ export default {
     cursor: pointer;
     flex-shrink: 0;
     svg {
-      width: 44px;
-      height: 44px;
+      width: 40px;
+      height: 40px;
+      display: block;
     }
   }
   &__avatar {
     position: relative;
-    width: 60px;
-    height: 60px;
+    width: 64px;
+    height: 56px;
     flex-shrink: 0;
   }
   &__logo {
-    width: 60px;
-    height: 60px;
+    display: block;
+    width: 56px;
+    height: 56px;
     border-radius: 50%;
     object-fit: cover;
     background: var(--bg-card);
   }
   &__chain {
     position: absolute;
-    right: -4px;
-    bottom: -4px;
+    left: 36px;
+    top: 34px;
     width: 24px;
     height: 24px;
     border-radius: 50%;
-    border: 2px solid var(--bg-page);
-    background: var(--bg-page);
+    border: 2px solid var(--bg);
+    background: var(--bg);
+    object-fit: cover;
+    display: block;
   }
   &__title {
     flex: 1;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
   }
   &__symbol {
     display: flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
   }
   &__symbol-text {
-    font-size: 30px;
+    font-size: 28px;
     font-weight: 600;
     color: var(--text-primary);
     line-height: 36px;
@@ -531,7 +540,7 @@ export default {
     padding: 2px 10px;
     border-radius: 6px;
     background: var(--bg-card);
-    color: var(--text-muted);
+    color: var(--text-tertiary);
     font-size: 18px;
     line-height: 24px;
   }
@@ -539,9 +548,10 @@ export default {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    margin-top: 2px;
-    font-size: 20px;
-    color: var(--text-muted);
+    max-width: 100%;
+    font-size: 22px;
+    line-height: 28px;
+    color: var(--text-tertiary);
     cursor: pointer;
   }
   &__bonding {
@@ -550,15 +560,19 @@ export default {
     background: rgba(3, 195, 118, 0.14);
     color: var(--accent);
     font-size: 18px;
+    line-height: 24px;
+    flex-shrink: 0;
   }
   &__copy {
     width: 22px;
     height: 22px;
     opacity: 0.72;
+    display: block;
+    flex-shrink: 0;
   }
   &__icon {
-    width: 64px;
-    height: 64px;
+    width: 56px;
+    height: 56px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -568,12 +582,13 @@ export default {
     svg {
       width: 40px;
       height: 40px;
+      display: block;
     }
   }
   &__state {
     padding: 180px 32px;
     text-align: center;
-    color: var(--text-muted);
+    color: var(--text-tertiary);
     font-size: 26px;
   }
   &__retry {
@@ -600,14 +615,14 @@ export default {
   gap: 44px;
   height: 76px;
   padding: 0 32px;
-  background: var(--bg-page);
-  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
   &__item {
     position: relative;
     height: 76px;
     line-height: 76px;
     font-size: 28px;
-    color: var(--text-muted);
+    color: var(--text-tertiary);
     cursor: pointer;
     &.is-active {
       color: var(--text-primary);
@@ -637,7 +652,7 @@ export default {
   }
   &__label {
     font-size: 22px;
-    color: var(--text-muted);
+    color: var(--text-tertiary);
   }
   &__value {
     margin-top: 6px;
@@ -659,7 +674,7 @@ export default {
       color: var(--down);
     }
     &.flat {
-      color: var(--text-muted);
+      color: var(--text-tertiary);
     }
   }
   &__stats {
@@ -675,7 +690,7 @@ export default {
     align-items: flex-end;
     &-label {
       font-size: 20px;
-      color: var(--text-muted);
+      color: var(--text-tertiary);
     }
     &-value {
       margin-top: 4px;
@@ -693,15 +708,15 @@ export default {
   gap: 36px;
   height: 76px;
   padding: 0 32px;
-  border-top: 1px solid var(--border-subtle);
-  border-bottom: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
   margin-top: 16px;
   &__item {
     position: relative;
     height: 76px;
     line-height: 76px;
     font-size: 26px;
-    color: var(--text-muted);
+    color: var(--text-tertiary);
     cursor: pointer;
     &.is-active {
       color: var(--text-primary);
@@ -729,8 +744,8 @@ export default {
   display: flex;
   gap: 20px;
   padding: 16px 32px calc(16px + env(safe-area-inset-bottom));
-  background: var(--bg-page);
-  border-top: 1px solid var(--border-subtle);
+  background: var(--bg);
+  border-top: 1px solid var(--border);
   &__btn {
     flex: 1;
     height: 84px;
@@ -742,7 +757,7 @@ export default {
     &.is-trade {
       background: var(--bg-card);
       color: var(--text-primary);
-      border: 1px solid var(--border-subtle);
+      border: 1px solid var(--border);
     }
     &.is-quick {
       background: var(--accent);

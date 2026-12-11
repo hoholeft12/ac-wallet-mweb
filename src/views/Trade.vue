@@ -7,7 +7,9 @@
           <img class="spot__logo" :src="tokenLogo || placeholder" alt="" @error="onLogoError" />
           <img v-if="chainLogo" class="spot__chain" :src="chainLogo" alt="" />
         </div>
-        <span class="spot__symbol">{{ token.symbol || (isEn ? 'Select Token' : '选择代币') }}</span>
+        <div class="spot__meta">
+          <span class="spot__symbol">{{ token.symbol || (isEn ? 'Select Token' : '选择代币') }}</span>
+        </div>
         <i class="spot__caret" />
       </div>
       <div class="spot__actions">
@@ -29,7 +31,7 @@
     <!-- Main 2-column body (Flutter _SpotForm flex:11 + _MarketSide flex:9) -->
     <div class="spot__body">
       <!-- Left: order form -->
-      <div class="spot__form">
+      <div ref="formCol" class="spot__form">
         <div class="side">
           <span class="side__chip" :class="{ 'is-buy': isBuy }" @click="setSide(true)">{{ $t('trade.buy') }}</span>
           <span class="side__chip" :class="{ 'is-sell': !isBuy }" @click="setSide(false)">{{ $t('trade.sell') }}</span>
@@ -107,24 +109,28 @@
         </div>
       </div>
 
-      <!-- Right: market side (Flutter _MarketSide) -->
-      <div class="spot__market">
-        <div v-for="s in stats" :key="s.label" class="mini">
-          <span class="mini__label">{{ s.label }}</span>
-          <span class="mini__value">{{ s.value }}</span>
+      <!-- Right: market side (Flutter _MarketSide) — height capped to left form -->
+      <div ref="marketCol" class="spot__market">
+        <div class="spot__market-head">
+          <div v-for="s in stats" :key="s.label" class="mini">
+            <span class="mini__label">{{ s.label }}</span>
+            <span class="mini__value">{{ s.value }}</span>
+          </div>
+          <div class="spot__price" :class="changeTrend">{{ priceText }}</div>
+          <div class="spot__change" :class="changeTrend">{{ changeText }}</div>
+          <div class="tape__head">
+            <span>{{ isEn ? 'Price(USD)' : '价格(USD)' }}</span>
+            <span>{{ isEn ? 'Amount' : '金额' }}</span>
+          </div>
         </div>
-        <div class="spot__price" :class="changeTrend">{{ priceText }}</div>
-        <div class="spot__change" :class="changeTrend">{{ changeText }}</div>
-        <div class="tape__head">
-          <span>{{ isEn ? 'Price(USD)' : '价格(USD)' }}</span>
-          <span>{{ isEn ? 'Amount' : '金额' }}</span>
-        </div>
-        <div v-if="tapeLoading && !tape.length">
-          <div v-for="i in tapeRows" :key="i" class="tape__row tape__row--skeleton"><i /><i /></div>
-        </div>
-        <div v-for="t in tape" :key="t.key" class="tape__row">
-          <span :class="t.buy ? 'up' : 'down'">{{ t.price }}</span>
-          <span>{{ t.usd }}</span>
+        <div class="tape__list">
+          <div v-if="tapeLoading && !visibleTape.length">
+            <div v-for="i in tapeRows" :key="i" class="tape__row tape__row--skeleton"><i /><i /></div>
+          </div>
+          <div v-for="t in visibleTape" :key="t.key" class="tape__row">
+            <span :class="t.buy ? 'up' : 'down'">{{ t.price }}</span>
+            <span>{{ t.usd }}</span>
+          </div>
         </div>
       </div>
     </div>
@@ -208,7 +214,9 @@ import {
 } from '@/utils/trade'
 
 const PERCENTS = [25, 50, 75, 100]
-const TAPE_ROWS = 9
+const TAPE_ROWS_MAX = 12
+const TAPE_ROWS_DEFAULT = 6
+const TAPE_ROW_PX = 40
 const POLL_MS = 10000
 const QUOTE_DEBOUNCE_MS = 500
 const GAS_CHAINS = ['bsc', 'base', 'monad', 'xone', 'xlayer', 'anubis', 'robinhood']
@@ -251,7 +259,7 @@ export default {
     return {
       placeholder,
       percents: PERCENTS,
-      tapeRows: TAPE_ROWS,
+      tapeRows: TAPE_ROWS_DEFAULT,
       chain: (saved && saved.chain) || DEFAULT_PAIR.chain,
       address: (saved && saved.address) || DEFAULT_PAIR.address,
       detail: null,
@@ -442,6 +450,9 @@ export default {
     },
     changeTrend() {
       return trendOf(this.change24h)
+    },
+    visibleTape() {
+      return this.tape.slice(0, this.tapeRows)
     }
   },
   watch: {
@@ -450,11 +461,21 @@ export default {
         if (this.$route.path !== '/trade') return
         this.syncFromRoute()
       }
+    },
+    orderMode() {
+      this.$nextTick(() => this.syncTapeHeight())
+    },
+    isBuy() {
+      this.$nextTick(() => this.syncTapeHeight())
     }
   },
   created() {
     this.syncFromRoute(true)
     this.loadNatives()
+  },
+  mounted() {
+    this.bindTapeObserver()
+    this.$nextTick(() => this.syncTapeHeight())
   },
   activated() {
     // keep-alive: refresh account / restart poll + WS when returning to Trade tab
@@ -463,17 +484,21 @@ export default {
     this.loadAccount()
     this.startPoll()
     this.subWs()
+    this.bindTapeObserver()
+    this.$nextTick(() => this.syncTapeHeight())
     if (this.$refs.orders) this.$refs.orders.load()
   },
   deactivated() {
     this.offPage = true
     this.stopPoll()
     this.unsubWs()
+    this.unbindTapeObserver()
   },
   beforeUnmount() {
     this.offPage = true
     this.stopPoll()
     this.unsubWs()
+    this.unbindTapeObserver()
     clearTimeout(this.quoteTimer)
   },
   methods: {
@@ -516,6 +541,29 @@ export default {
       if (!t || !t.chain || !t.address) return
       this.$router.replace({ path: '/trade', query: { chain: t.chain, address: t.address } })
     },
+    bindTapeObserver() {
+      this.unbindTapeObserver()
+      if (typeof ResizeObserver === 'undefined') return
+      const el = this.$refs.formCol
+      if (!el) return
+      this._tapeObserver = new ResizeObserver(() => this.syncTapeHeight())
+      this._tapeObserver.observe(el)
+    },
+    unbindTapeObserver() {
+      if (this._tapeObserver) {
+        this._tapeObserver.disconnect()
+        this._tapeObserver = null
+      }
+    },
+    syncTapeHeight() {
+      const form = this.$refs.formCol
+      const head = this.$refs.marketCol && this.$refs.marketCol.querySelector('.spot__market-head')
+      if (!form || !head) return
+      const room = form.offsetHeight - head.offsetHeight
+      if (!(room > 0)) return
+      const rows = Math.max(3, Math.min(TAPE_ROWS_MAX, Math.floor(room / TAPE_ROW_PX)))
+      if (rows !== this.tapeRows) this.tapeRows = rows
+    },
     subWs() {
       this.unsubWs()
       const priceTopic = priceTopicOf(this.detail, this.chain, this.address)
@@ -536,13 +584,15 @@ export default {
       if (txTopic) {
         this._wsTxOff = wsClient.subscribe(txTopic, (payload) => {
           if (!payload) return
+          const key = String(payload.id || payload.tx_hash || payload.hash || `${payload.timestamp || ''}-${payload.trader_address || ''}`)
+          if (!key || key === '-') return
           const row = {
-            key: payload.id || payload.tx_hash || `${payload.timestamp}-${Math.random()}`,
+            key,
             buy: String(payload.type || '').toLowerCase() === 'buy',
             price: formatPrice(payload.base_token_usd_price || payload.price),
             usd: formatAmount(payload.usd_amount)
           }
-          this.tape = [row, ...this.tape.filter((t) => t.key !== row.key)].slice(0, TAPE_ROWS)
+          this.tape = [row, ...this.tape.filter((t) => t.key !== row.key)].slice(0, TAPE_ROWS_MAX)
         })
       }
     },
@@ -595,16 +645,17 @@ export default {
         const res = await getTokenTransactions(
           this.chain,
           this.address,
-          { method: 'token', limit: TAPE_ROWS },
+          { method: 'token', limit: TAPE_ROWS_MAX },
           { silent: true }
         )
         const list = (res && res.ok && ((res.data && res.data.list) || (Array.isArray(res.data) ? res.data : []))) || []
-        this.tape = list.slice(0, TAPE_ROWS).map((tx, i) => ({
-          key: tx.tx_hash || `${tx.timestamp}-${i}`,
-          buy: String(tx.type || '').toLowerCase() === 'buy',
-          price: formatPrice(tx.price_usd || tx.price),
-          usd: formatAmount(tx.amount_usd || tx.volume_usd)
+        this.tape = list.slice(0, TAPE_ROWS_MAX).map((tx, i) => ({
+          key: tx.tx_hash || tx.hash || `${tx.timestamp || tx.tx_timestamp || ''}-${i}`,
+          buy: String(tx.type || tx.tx_type || '').toLowerCase() === 'buy',
+          price: formatPrice(tx.price_usd || tx.base_token_usd_price || tx.price),
+          usd: formatAmount(tx.amount_usd || tx.usd_amount || tx.volume_usd)
         }))
+        this.$nextTick(() => this.syncTapeHeight())
       } catch (e) {
         if (!quiet) this.tape = []
       } finally {
@@ -637,7 +688,8 @@ export default {
           list
             .filter((w) => String(w.chain || '').toLowerCase() === this.chain)
             .forEach((w) => {
-              ;(w.tokens || []).forEach((t) => {
+              const tokens = w.tokens || []
+              tokens.forEach((t) => {
                 const addr = String(t.address || t.token_address || '').toLowerCase()
                 if (addr) byAddress[addr] = t.amount || t.balance || '0'
                 if (t.symbol) bySymbol[t.symbol] = t.amount || t.balance || '0'
@@ -851,7 +903,7 @@ export default {
 <style lang="scss" scoped>
 .page-trade {
   min-height: 100vh;
-  background: var(--bg-page);
+  background: var(--bg);
   padding-bottom: calc(120px + env(safe-area-inset-bottom));
 }
 
@@ -860,21 +912,24 @@ export default {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 16px;
     padding: 24px 32px;
   }
   &__pair {
     display: flex;
     align-items: center;
     min-width: 0;
+    flex: 1;
     cursor: pointer;
   }
   &__avatar {
     position: relative;
     flex: none;
-    width: 56px;
+    width: 64px;
     height: 56px;
   }
   &__logo {
+    display: block;
     width: 56px;
     height: 56px;
     border-radius: 50%;
@@ -883,18 +938,27 @@ export default {
   }
   &__chain {
     position: absolute;
-    right: -2px;
-    bottom: -2px;
+    left: 36px;
+    top: 34px;
     width: 24px;
     height: 24px;
     border-radius: 50%;
-    border: 2px solid var(--bg-page);
-    background: var(--bg-page);
+    border: 2px solid var(--bg);
+    background: var(--bg);
+    object-fit: cover;
+    display: block;
+  }
+  &__meta {
+    flex: 1;
+    min-width: 0;
+    margin-left: 16px;
+    display: flex;
+    align-items: center;
   }
   &__symbol {
-    margin-left: 20px;
-    font-size: 36px;
+    font-size: 32px;
     font-weight: 600;
+    line-height: 40px;
     color: var(--text-primary);
     white-space: nowrap;
     overflow: hidden;
@@ -902,15 +966,18 @@ export default {
   }
   &__caret {
     flex: none;
-    margin-left: 10px;
-    border: 9px solid transparent;
-    border-top: 11px solid var(--text-primary);
-    border-bottom: 0;
+    margin-left: 12px;
+    width: 0;
+    height: 0;
+    border-left: 8px solid transparent;
+    border-right: 8px solid transparent;
+    border-top: 10px solid var(--text-primary);
   }
   &__actions {
     display: flex;
     align-items: center;
-    gap: 20px;
+    gap: 12px;
+    flex-shrink: 0;
   }
   &__icon {
     display: flex;
@@ -921,12 +988,14 @@ export default {
     color: var(--text-primary);
     cursor: pointer;
     svg {
-      width: 42px;
-      height: 42px;
+      width: 40px;
+      height: 40px;
+      display: block;
     }
   }
   &__body {
     display: flex;
+    align-items: flex-start;
     gap: 20px;
     padding: 8px 32px 0;
   }
@@ -936,6 +1005,10 @@ export default {
   }
   &__market {
     flex: 9;
+    min-width: 0;
+    overflow: hidden;
+  }
+  &__market-head {
     min-width: 0;
   }
   &__submit {
@@ -991,7 +1064,7 @@ export default {
       color: var(--down);
     }
     &.flat {
-      color: var(--text-muted);
+      color: var(--text-tertiary);
     }
   }
   &__divider {
@@ -1016,7 +1089,7 @@ export default {
     border-radius: 999px;
     font-size: 26px;
     font-weight: 500;
-    color: var(--text-muted);
+    color: var(--text-tertiary);
     cursor: pointer;
     &.is-buy {
       background: var(--accent);
@@ -1048,7 +1121,7 @@ export default {
   &__caret {
     flex: none;
     border: 7px solid transparent;
-    border-top: 9px solid var(--text-muted);
+    border-top: 9px solid var(--text-tertiary);
     border-bottom: 0;
   }
   &__input {
@@ -1061,13 +1134,13 @@ export default {
     outline: none;
     font-variant-numeric: tabular-nums;
     &::placeholder {
-      color: var(--text-muted);
+      color: var(--text-tertiary);
     }
   }
   &__suffix {
     margin-left: 10px;
     font-size: 22px;
-    color: var(--text-muted);
+    color: var(--text-tertiary);
     flex-shrink: 0;
   }
 }
@@ -1101,7 +1174,7 @@ export default {
   margin-top: 14px;
   font-size: 22px;
   &__label {
-    color: var(--text-muted);
+    color: var(--text-tertiary);
   }
   &__value {
     color: var(--text-primary);
@@ -1123,7 +1196,7 @@ export default {
     padding: 6px 14px;
     border-radius: 999px;
     background: var(--bg-card);
-    color: var(--text-muted);
+    color: var(--text-tertiary);
     font-size: 20px;
   }
 }
@@ -1135,7 +1208,7 @@ export default {
   height: 38px;
   font-size: 22px;
   &__label {
-    color: var(--text-muted);
+    color: var(--text-tertiary);
   }
   &__value {
     color: var(--text-primary);
@@ -1150,8 +1223,11 @@ export default {
     margin-top: 14px;
     padding-bottom: 8px;
     font-size: 20px;
-    color: var(--text-muted);
-    border-bottom: 1px solid var(--border-subtle);
+    color: var(--text-tertiary);
+    border-bottom: 1px solid var(--border);
+  }
+  &__list {
+    overflow: hidden;
   }
   &__row {
     display: flex;
@@ -1189,7 +1265,7 @@ export default {
     align-items: center;
     justify-content: space-between;
     padding-bottom: 12px;
-    border-bottom: 1px solid var(--border-subtle);
+    border-bottom: 1px solid var(--border);
   }
   &__title {
     font-size: 26px;
@@ -1201,7 +1277,7 @@ export default {
     align-items: center;
     gap: 8px;
     font-size: 20px;
-    color: var(--text-muted);
+    color: var(--text-tertiary);
     &.is-live {
       color: var(--accent);
     }
