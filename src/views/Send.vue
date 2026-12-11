@@ -121,7 +121,7 @@
       </button>
     </main>
 
-    <!-- Token picker sheet -->
+    <!-- Token picker sheet (Flutter SendSelectPage) -->
     <van-popup
       v-model:show="showTokens"
       position="bottom"
@@ -137,9 +137,17 @@
           </svg>
         </button>
       </div>
+      <div class="page-send__sheet-search">
+        <input
+          v-model.trim="tokenQuery"
+          type="search"
+          :placeholder="$t('assets.searchPlaceholder')"
+        />
+      </div>
       <div class="page-send__sheet-list">
+        <div v-if="!filteredTokens.length" class="page-send__sheet-empty">{{ $t('common.noData') }}</div>
         <div
-          v-for="t in tokens"
+          v-for="t in filteredTokens"
           :key="t.key"
           class="page-send__sheet-item"
           :class="{ 'is-selected': selectedToken && selectedToken.key === t.key }"
@@ -176,11 +184,12 @@
 <script>
 import { showConfirmDialog, showToast } from 'vant'
 import SecurityPasswordSheet from '@/components/common/SecurityPasswordSheet.vue'
-import { getBalances } from '@/api/assets'
+import { getBalances, getWallets } from '@/api/assets'
 import { createTransfer } from '@/api/transfer'
 import { getToken } from '@/utils/request'
 import { chainIcon, chainLabel } from '@/utils/chain'
 import { formatAssetUsd, shortAddress } from '@/utils/format'
+import { buildTransferAssets, matchTransferToken } from '@/utils/transferAssets'
 import { displayAmount, sanitizeAmount, ZERO_ADDRESS } from '@/utils/trade'
 import placeholder from '@/assets/images/home/token_placeholder_dark.svg'
 
@@ -191,29 +200,6 @@ const SOL_NATIVE_ADDR = '11111111111111111111111111111111'
 const num = (v) => {
   const n = Number(v)
   return isNaN(n) ? 0 : n
-}
-
-function flattenBalances(map) {
-  const tokens = []
-  Object.keys(map || {}).forEach((groupId) => {
-    const wallets = map[groupId] || []
-    wallets.forEach((w) => {
-      const chain = String(w.chain || '').toLowerCase()
-      const assets = w.assets || []
-      assets.forEach((a, i) => {
-        if (a.is_hidden) return
-        if (!(num(a.amount) > 0)) return
-        tokens.push({
-          ...a,
-          chain,
-          wallet_address: w.address || '',
-          wallet_name: w.name || '',
-          key: `${chain}|${String(a.address || '').toLowerCase()}|${a.symbol}|${i}`
-        })
-      })
-    })
-  })
-  return tokens.sort((a, b) => num(b.usd_amount) - num(a.usd_amount))
 }
 
 function isSecurityPasswordError(resOrErr) {
@@ -252,6 +238,7 @@ export default {
       tokens: [],
       selectedToken: null,
       showTokens: false,
+      tokenQuery: '',
       toAddress: '',
       amount: '',
       totpCode: '',
@@ -262,6 +249,14 @@ export default {
   computed: {
     canSubmit() {
       return !!this.selectedToken && !!this.toAddress && num(this.amount) > 0
+    },
+    filteredTokens() {
+      return this.tokens.filter((t) => matchTransferToken(t, this.tokenQuery))
+    }
+  },
+  watch: {
+    showTokens(v) {
+      if (!v) this.tokenQuery = ''
     }
   },
   created() {
@@ -296,14 +291,25 @@ export default {
       this.loggedIn = true
       this.loading = true
       try {
-        const res = await getBalances({ silent: true })
+        const [balRes, walletRes] = await Promise.all([
+          getBalances({ silent: true }),
+          getWallets({ silent: true })
+        ])
         if (!getToken()) {
           this.loggedIn = false
           return
         }
-        this.tokens = res && res.ok ? flattenBalances(res.data) : []
+        const book = await buildTransferAssets(
+          balRes && balRes.ok ? balRes.data : {},
+          walletRes && walletRes.ok ? walletRes.data : []
+        )
+        this.tokens = book.tokens
         if (this.tokens.length && !this.selectedToken) {
-          this.selectedToken = this.tokens[0]
+          // Prefer a positive balance token; otherwise first base/stable (Flutter keeps base visible)
+          this.selectedToken =
+            this.tokens.find((t) => num(t.amount) > 0) ||
+            this.tokens.find((t) => t.is_base_token) ||
+            this.tokens[0]
         } else if (this.selectedToken) {
           const updated = this.tokens.find((t) => t.key === this.selectedToken.key)
           this.selectedToken = updated || this.tokens[0] || null
@@ -319,6 +325,7 @@ export default {
       this.selectedToken = t
       this.amount = ''
       this.showTokens = false
+      this.tokenQuery = ''
     },
 
     onAmountInput(e) {
@@ -712,9 +719,32 @@ export default {
       height: 36px;
     }
   }
+  &__sheet-search {
+    padding: 16px 32px 8px;
+    input {
+      width: 100%;
+      height: 72px;
+      padding: 0 28px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      font-size: 26px;
+      outline: 0;
+      &::placeholder {
+        color: var(--text-tertiary);
+      }
+    }
+  }
   &__sheet-list {
     overflow-y: auto;
     padding: 12px 0 calc(24px + var(--safe-bottom));
+  }
+  &__sheet-empty {
+    padding: 80px 32px;
+    text-align: center;
+    font-size: 26px;
+    color: var(--text-tertiary);
   }
   &__sheet-item {
     display: flex;

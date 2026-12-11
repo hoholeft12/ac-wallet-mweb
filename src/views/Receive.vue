@@ -6,11 +6,11 @@
           <path d="M15 18l-6-6 6-6" />
         </svg>
       </button>
-      <h1 class="page-receive__title">{{ $t('assets.receiveTitle') }}</h1>
+      <h1 class="page-receive__title">{{ detailOption ? $t('assets.receiveTitle') : $t('assets.sendAsset') }}</h1>
       <span class="page-receive__spacer" />
     </header>
 
-    <!-- Guest state -->
+    <!-- Guest -->
     <section v-if="!loggedIn" class="page-receive__guest">
       <div class="page-receive__guest-card">
         <div class="page-receive__guest-title">{{ $t('assets.guestTitle') }}</div>
@@ -20,49 +20,35 @@
     </section>
 
     <!-- Loading -->
-    <div v-else-if="loading && !wallets.length" class="page-receive__state">
+    <div v-else-if="loading && !tokens.length" class="page-receive__state">
       <van-loading size="28" color="#8C8C8C">{{ $t('common.loading') }}</van-loading>
     </div>
 
-    <!-- Error / empty -->
-    <div v-else-if="!wallets.length" class="page-receive__state">
-      <p>{{ $t('common.noData') }}</p>
+    <!-- Empty -->
+    <div v-else-if="!tokens.length" class="page-receive__state">
+      <p>{{ $t('assets.noTokens') }}</p>
       <button class="page-receive__retry" type="button" @click="load">{{ $t('common.retry') }}</button>
     </div>
 
-    <!-- Main content -->
-    <main v-else class="page-receive__body">
-      <div class="page-receive__section-label">{{ $t('assets.receiveNetwork') }}</div>
-      <div class="page-receive__chains">
-        <button
-          v-for="w in wallets"
-          :key="w.chain"
-          type="button"
-          class="page-receive__pill"
-          :class="{ 'is-active': selectedChain === w.chain }"
-          @click="selectedChain = w.chain"
-        >
-          <img v-if="chainLogo(w.chain)" class="page-receive__pill-icon" :src="chainLogo(w.chain)" alt="" />
-          <span>{{ chainName(w.chain) }}</span>
-        </button>
+    <!-- Detail: QR for selected token/chain (Flutter ReceivePage) -->
+    <main v-else-if="detailOption" class="page-receive__detail">
+      <div class="page-receive__mark">
+        <div class="page-receive__mark-avatar">
+          <img class="page-receive__mark-logo" :src="detailOption.logo_url || placeholder" alt="" @error="onLogoError" />
+          <img v-if="chainLogo(detailOption.chain)" class="page-receive__mark-chain" :src="chainLogo(detailOption.chain)" alt="" />
+        </div>
+        <div class="page-receive__mark-sym">{{ detailOption.symbol }}</div>
+        <div class="page-receive__mark-net">{{ networkLabel(detailOption.chain) }}</div>
       </div>
 
-      <section v-if="activeWallet" class="page-receive__card">
-        <div class="page-receive__card-net">
-          <img v-if="chainLogo(activeWallet.chain)" class="page-receive__card-icon" :src="chainLogo(activeWallet.chain)" alt="" />
-          <span class="page-receive__card-chain">{{ chainName(activeWallet.chain) }}</span>
-          <span v-if="activeWallet.name" class="page-receive__card-wallet">{{ activeWallet.name }}</span>
-        </div>
-
+      <section class="page-receive__card">
         <div class="page-receive__qr-box">
-          <img v-if="qrDataUrl" class="page-receive__qr-img" :src="qrDataUrl" :alt="activeWallet.address" />
+          <img v-if="qrDataUrl" class="page-receive__qr-img" :src="qrDataUrl" :alt="detailOption.wallet_address" />
         </div>
-
         <div class="page-receive__addr-label">{{ $t('assets.receiveAddress') }}</div>
         <div class="page-receive__addr-box" @click="onCopy">
-          <span class="page-receive__addr-text">{{ activeWallet.address }}</span>
+          <span class="page-receive__addr-text">{{ detailOption.wallet_address }}</span>
         </div>
-
         <button class="page-receive__copy-btn" type="button" @click="onCopy">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <rect x="9" y="9" width="13" height="13" rx="2" />
@@ -80,33 +66,120 @@
         <p>{{ $t('assets.receiveTip') }}</p>
       </div>
     </main>
+
+    <!-- Select list (Flutter ReceiveSelectPage) -->
+    <main v-else class="page-receive__body">
+      <div class="page-receive__search">
+        <input v-model.trim="query" type="search" :placeholder="$t('assets.searchPlaceholder')" />
+      </div>
+      <div class="page-receive__list">
+        <div
+          v-for="row in filteredRows"
+          :key="row.key"
+          class="page-receive__row"
+          @click="onPickRow(row)"
+        >
+          <div class="page-receive__row-avatar">
+            <img class="page-receive__row-logo" :src="row.logo_url || placeholder" alt="" @error="onLogoError" />
+            <img
+              v-if="!row.multi && chainLogo(row.chain)"
+              class="page-receive__row-chain"
+              :src="chainLogo(row.chain)"
+              alt=""
+            />
+            <span v-else-if="row.multi" class="page-receive__row-multi">{{ row.chains.length }}</span>
+          </div>
+          <div class="page-receive__row-info">
+            <div class="page-receive__row-sym">{{ row.symbol }}</div>
+            <div class="page-receive__row-sub">
+              {{ row.multi ? $t('assets.receiveMultiChain') : chainName(row.chain) }}
+            </div>
+          </div>
+          <div class="page-receive__row-right">
+            <div class="page-receive__row-amt">{{ formatTokenAmount(row.amount) }}</div>
+            <div class="page-receive__row-usd">{{ formatUsd(row.usd_amount) }}</div>
+          </div>
+        </div>
+        <div v-if="!filteredRows.length" class="page-receive__state page-receive__state--inline">
+          {{ $t('common.noData') }}
+        </div>
+      </div>
+    </main>
+
+    <!-- Multi-chain network sheet -->
+    <van-action-sheet
+      v-model:show="showNetworks"
+      :actions="networkActions"
+      :cancel-text="$t('common.cancel')"
+      :title="$t('assets.receiveNetwork')"
+      teleport="body"
+      close-on-click-action
+      @select="onNetworkSelect"
+    />
   </div>
 </template>
 
 <script>
-import { showToast } from 'vant'
-import { getWallets } from '@/api/assets'
+import { ActionSheet, showToast } from 'vant'
+import { getBalances, getWallets } from '@/api/assets'
 import { getToken } from '@/utils/request'
 import { copyText } from '@/utils/clipboard'
 import { chainIcon, chainLabel } from '@/utils/chain'
+import { formatAssetUsd } from '@/utils/format'
 import { generateQrDataUrl } from '@/utils/qrcode'
+import {
+  buildReceiveRows,
+  buildTransferAssets,
+  matchReceiveRow
+} from '@/utils/transferAssets'
+import { displayAmount } from '@/utils/trade'
+import placeholder from '@/assets/images/home/token_placeholder_dark.svg'
+
+const NETWORK_FULL = {
+  bsc: 'BNB Chain (BEP20)',
+  ethereum: 'Ethereum Mainnet (ERC-20)',
+  eth: 'Ethereum Mainnet (ERC-20)',
+  base: 'Base',
+  polygon: 'Polygon',
+  solana: 'Solana',
+  sol: 'Solana',
+  arbitrum: 'Arbitrum',
+  robinhood: 'Robinhood',
+  anubis: 'Anubis'
+}
 
 export default {
   name: 'Receive',
+  components: { [ActionSheet.name]: ActionSheet },
   data() {
     return {
+      placeholder,
       loggedIn: !!getToken(),
       loading: false,
-      wallets: [],
-      selectedChain: ''
+      tokens: [],
+      query: '',
+      detailOption: null,
+      showNetworks: false,
+      pendingRow: null
     }
   },
   computed: {
-    activeWallet() {
-      return this.wallets.find((w) => w.chain === this.selectedChain) || this.wallets[0] || null
+    rows() {
+      return buildReceiveRows(this.tokens)
+    },
+    filteredRows() {
+      return this.rows.filter((r) => matchReceiveRow(r, this.query))
+    },
+    networkActions() {
+      if (!this.pendingRow) return []
+      return this.pendingRow.chains.map((c) => ({
+        name: `${c.symbol} · ${this.networkLabel(c.chain)}`,
+        subname: `${displayAmount(c.amount, 6)} · ${formatAssetUsd(c.usd_amount)}`,
+        token: c
+      }))
     },
     qrDataUrl() {
-      const addr = this.activeWallet && this.activeWallet.address
+      const addr = this.detailOption && this.detailOption.wallet_address
       if (!addr) return ''
       return generateQrDataUrl(addr, { margin: 4, darkColor: '#111111', lightColor: '#FFFFFF' })
     }
@@ -117,16 +190,27 @@ export default {
   methods: {
     chainLogo: chainIcon,
     chainName: chainLabel,
-
+    formatUsd: formatAssetUsd,
+    formatTokenAmount(val) {
+      return displayAmount(val, 6)
+    },
+    networkLabel(chain) {
+      return NETWORK_FULL[String(chain || '').toLowerCase()] || chainLabel(chain)
+    },
+    onLogoError(e) {
+      if (e.target.src !== placeholder) e.target.src = placeholder
+    },
     goBack() {
+      if (this.detailOption) {
+        this.detailOption = null
+        return
+      }
       if (window.history.length > 1) this.$router.back()
       else this.$router.replace('/assets')
     },
-
     goLogin() {
       this.$router.push({ path: '/login', query: { redirect: '/receive' } })
     },
-
     async load() {
       if (!getToken()) {
         this.loggedIn = false
@@ -135,38 +219,50 @@ export default {
       this.loggedIn = true
       this.loading = true
       try {
-        const res = await getWallets({ silent: true })
+        const [balRes, walletRes] = await Promise.all([
+          getBalances({ silent: true }),
+          getWallets({ silent: true })
+        ])
         if (!getToken()) {
           this.loggedIn = false
           return
         }
-        const raw = res && res.ok && Array.isArray(res.data) ? res.data : []
-        // Deduplicate by chain, keeping first wallet per chain
-        const seen = {}
-        const deduped = []
-        raw.forEach((w) => {
-          const c = String(w.chain || '').toLowerCase()
-          if (c && w.address && !seen[c]) {
-            seen[c] = true
-            deduped.push({ ...w, chain: c })
-          }
-        })
-        this.wallets = deduped
+        const book = await buildTransferAssets(
+          balRes && balRes.ok ? balRes.data : {},
+          walletRes && walletRes.ok ? walletRes.data : []
+        )
+        this.tokens = book.tokens
+
+        // Deep-link: /receive?chain=bsc&symbol=USDT
         const qChain = String(this.$route.query.chain || '').toLowerCase()
-        if (qChain && deduped.some((w) => w.chain === qChain)) {
-          this.selectedChain = qChain
-        } else if (deduped.length) {
-          this.selectedChain = deduped[0].chain
+        const qSymbol = String(this.$route.query.symbol || '').toUpperCase()
+        if (qChain || qSymbol) {
+          const hit = this.tokens.find(
+            (t) =>
+              (!qChain || t.chain === qChain) && (!qSymbol || String(t.symbol).toUpperCase() === qSymbol)
+          )
+          if (hit) this.detailOption = hit
         }
       } catch (e) {
-        this.wallets = []
+        this.tokens = []
       } finally {
         this.loading = false
       }
     },
-
+    onPickRow(row) {
+      if (row.multi) {
+        this.pendingRow = row
+        this.showNetworks = true
+        return
+      }
+      this.detailOption = row.chains[0]
+    },
+    onNetworkSelect(action) {
+      if (action && action.token) this.detailOption = action.token
+      this.pendingRow = null
+    },
     async onCopy() {
-      const addr = this.activeWallet && this.activeWallet.address
+      const addr = this.detailOption && this.detailOption.wallet_address
       if (!addr) return
       const ok = await copyText(addr)
       showToast(ok ? this.$t('common.copySuccess') : this.$t('common.copyFailed'))
@@ -196,223 +292,294 @@ export default {
     justify-content: center;
     width: 64px;
     height: 64px;
+    border: 0;
     border-radius: 50%;
+    background: transparent;
     color: var(--text-primary);
+    cursor: pointer;
     svg {
-      width: 44px;
-      height: 44px;
-    }
-    &:active {
-      background: var(--bg-card);
+      width: 40px;
+      height: 40px;
+      display: block;
     }
   }
   &__title {
+    margin: 0;
     font-size: 32px;
     font-weight: 600;
-    line-height: 44px;
   }
   &__spacer {
     width: 64px;
   }
 
   &__guest {
-    padding: 40px 32px 0;
+    padding: 48px 32px;
   }
   &__guest-card {
-    padding: 40px 32px;
+    padding: 48px 32px;
     border-radius: 24px;
     background: var(--bg-card);
+    text-align: center;
   }
   &__guest-title {
-    font-size: 30px;
+    font-size: 32px;
     font-weight: 600;
-    line-height: 42px;
   }
   &__guest-desc {
     margin-top: 12px;
     font-size: 24px;
+    color: var(--text-tertiary);
     line-height: 36px;
-    color: var(--text-secondary);
   }
   &__cta {
-    display: block;
-    width: 100%;
-    height: 88px;
     margin-top: 32px;
-    border-radius: 44px;
+    width: 100%;
+    height: 84px;
+    border: 0;
+    border-radius: 999px;
     background: var(--accent);
+    color: #0b0e11;
     font-size: 28px;
     font-weight: 600;
-    color: #000;
-    &:active {
-      background: var(--accent-pressed);
-    }
   }
 
   &__state {
     padding: 160px 32px;
     text-align: center;
-    font-size: 28px;
-    color: var(--text-secondary);
+    color: var(--text-tertiary);
+    font-size: 26px;
+    &--inline {
+      padding: 80px 32px;
+    }
   }
   &__retry {
     margin-top: 24px;
-    height: 72px;
-    padding: 0 48px;
-    border-radius: 36px;
-    background: var(--bg-elevated);
-    font-size: 26px;
-    color: var(--text-primary);
-  }
-
-  &__body {
-    padding: 16px 32px 0;
-  }
-  &__section-label {
-    font-size: 24px;
-    color: var(--text-tertiary);
-    margin-bottom: 16px;
-  }
-  &__chains {
-    display: flex;
-    gap: 16px;
-    overflow-x: auto;
-    padding-bottom: 8px;
-    margin-bottom: 24px;
-    -webkit-overflow-scrolling: touch;
-    &::-webkit-scrollbar {
-      display: none;
-    }
-  }
-  &__pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    flex-shrink: 0;
-    height: 68px;
-    padding: 0 24px;
-    border: 2px solid transparent;
-    border-radius: 34px;
+    padding: 12px 36px;
+    border: 0;
+    border-radius: 999px;
     background: var(--bg-card);
-    font-size: 26px;
-    font-weight: 500;
-    color: var(--text-secondary);
-    &.is-active {
-      border-color: var(--accent);
-      background: rgba(3, 195, 118, 0.12);
-      color: var(--text-primary);
-    }
-  }
-  &__pill-icon {
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
+    color: var(--accent);
+    font-size: 24px;
   }
 
-  &__card {
+  &__search {
+    padding: 8px 32px 16px;
+    input {
+      width: 100%;
+      height: 72px;
+      padding: 0 28px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      font-size: 26px;
+      outline: 0;
+      &::placeholder {
+        color: var(--text-tertiary);
+      }
+    }
+  }
+
+  &__list {
+    padding-bottom: 24px;
+  }
+  &__row {
+    display: flex;
+    align-items: center;
+    padding: 20px 32px;
+    cursor: pointer;
+    &:active {
+      background: rgba(255, 255, 255, 0.03);
+    }
+  }
+  &__row-avatar {
+    position: relative;
+    flex: none;
+    width: 68px;
+    height: 60px;
+    margin-right: 20px;
+  }
+  &__row-logo {
+    display: block;
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: var(--bg-card);
+  }
+  &__row-chain {
+    position: absolute;
+    left: 38px;
+    top: 36px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 2px solid var(--bg);
+    background: var(--bg);
+    object-fit: cover;
+    display: block;
+  }
+  &__row-multi {
+    position: absolute;
+    left: 38px;
+    top: 36px;
+    min-width: 28px;
+    height: 28px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #0b0e11;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 28px;
+    text-align: center;
+  }
+  &__row-info {
+    flex: 1;
+    min-width: 0;
+  }
+  &__row-sym {
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 36px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  &__row-sub {
+    margin-top: 4px;
+    font-size: 22px;
+    line-height: 30px;
+    color: var(--text-tertiary);
+  }
+  &__row-right {
+    flex-shrink: 0;
+    margin-left: 16px;
+    text-align: right;
+  }
+  &__row-amt {
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 36px;
+    font-variant-numeric: tabular-nums;
+  }
+  &__row-usd {
+    margin-top: 4px;
+    font-size: 22px;
+    line-height: 30px;
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__detail {
+    padding: 8px 32px 32px;
+  }
+  &__mark {
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 36px 32px 32px;
-    border-radius: 28px;
-    background: var(--bg-card);
-  }
-  &__card-net {
-    display: flex;
-    align-items: center;
-    gap: 12px;
     margin-bottom: 28px;
   }
-  &__card-icon {
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
+  &__mark-avatar {
+    position: relative;
+    width: 104px;
+    height: 96px;
   }
-  &__card-chain {
-    font-size: 30px;
+  &__mark-logo {
+    display: block;
+    width: 96px;
+    height: 96px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: var(--bg-card);
+  }
+  &__mark-chain {
+    position: absolute;
+    left: 68px;
+    top: 64px;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: 2px solid var(--bg);
+    background: var(--bg);
+    object-fit: cover;
+    display: block;
+  }
+  &__mark-sym {
+    margin-top: 16px;
+    font-size: 32px;
     font-weight: 600;
   }
-  &__card-wallet {
-    padding: 4px 14px;
-    border-radius: 999px;
-    background: var(--bg-elevated);
-    font-size: 22px;
-    color: var(--text-secondary);
-  }
-
-  &__qr-box {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 400px;
-    height: 400px;
-    padding: 20px;
-    border-radius: 24px;
-    background: #ffffff;
-  }
-  &__qr-img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    image-rendering: pixelated;
-  }
-
-  &__addr-label {
-    align-self: flex-start;
-    margin-top: 32px;
+  &__mark-net {
+    margin-top: 6px;
     font-size: 24px;
     color: var(--text-tertiary);
   }
+
+  &__card {
+    padding: 32px;
+    border-radius: 24px;
+    background: var(--bg-card);
+  }
+  &__qr-box {
+    display: flex;
+    justify-content: center;
+    padding: 16px 0 28px;
+  }
+  &__qr-img {
+    width: 360px;
+    height: 360px;
+    border-radius: 16px;
+    background: #fff;
+  }
+  &__addr-label {
+    font-size: 22px;
+    color: var(--text-tertiary);
+  }
   &__addr-box {
-    width: 100%;
     margin-top: 12px;
-    padding: 20px 24px;
+    padding: 20px;
     border-radius: 16px;
     background: var(--bg-elevated);
-    &:active {
-      opacity: 0.85;
-    }
+    cursor: pointer;
   }
   &__addr-text {
-    display: block;
     font-size: 24px;
     line-height: 36px;
-    color: var(--text-primary);
     word-break: break-all;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color: var(--text-primary);
   }
-
   &__copy-btn {
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 12px;
     width: 100%;
-    height: 88px;
-    margin-top: 28px;
-    border-radius: 44px;
+    height: 84px;
+    margin-top: 24px;
+    border: 0;
+    border-radius: 999px;
     background: var(--accent);
+    color: #0b0e11;
     font-size: 28px;
     font-weight: 600;
-    color: #000;
+    cursor: pointer;
     svg {
-      width: 34px;
-      height: 34px;
-    }
-    &:active {
-      background: var(--accent-pressed);
+      width: 36px;
+      height: 36px;
     }
   }
 
   &__tip {
     display: flex;
-    align-items: flex-start;
-    gap: 14px;
-    margin-top: 24px;
+    gap: 16px;
+    margin-top: 28px;
     padding: 24px;
     border-radius: 20px;
-    background: rgba(250, 157, 59, 0.1);
+    background: rgba(250, 157, 59, 0.08);
     color: var(--warning);
+    font-size: 22px;
+    line-height: 34px;
     svg {
       flex-shrink: 0;
       width: 32px;
@@ -420,9 +587,7 @@ export default {
       margin-top: 2px;
     }
     p {
-      font-size: 24px;
-      line-height: 36px;
-      color: var(--text-secondary);
+      margin: 0;
     }
   }
 }
