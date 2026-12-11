@@ -48,7 +48,7 @@
 <script>
 import { showToast } from 'vant'
 import { copyText } from '@/utils/clipboard'
-import { readPendingMnemonic } from '@/utils/mnemonicStore'
+import { clearPendingMnemonicOnLeave, readPendingMnemonic } from '@/utils/mnemonicStore'
 
 export default {
   name: 'MnemonicBackup',
@@ -57,6 +57,9 @@ export default {
       revealed: false,
       words: []
     }
+  },
+  beforeRouteLeave(to) {
+    clearPendingMnemonicOnLeave(to)
   },
   computed: {
     isEn() {
@@ -69,8 +72,13 @@ export default {
       .split(/\s+/)
       .filter(Boolean)
     if (this.words.length !== 12) {
-      showToast(this.isEn ? 'Mnemonic missing, please recreate wallet' : '助记词丢失，请重新创建钱包')
-      this.$router.replace('/create-wallet')
+      // kept in memory only and exportable once: after a refresh it can't be shown again
+      showToast(
+        this.isEn
+          ? 'Recovery phrase is no longer available (it can be exported only once)'
+          : '助记词已失效（只能导出一次，刷新或离开页面后无法再显示）'
+      )
+      this.$router.replace('/assets')
     }
   },
   methods: {

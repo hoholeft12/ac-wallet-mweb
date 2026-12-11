@@ -193,7 +193,7 @@ import TradeOrderList from '@/components/trade/TradeOrderList.vue'
 import TradePresetSheet from '@/components/trade/TradePresetSheet.vue'
 import SecurityPasswordSheet from '@/components/common/SecurityPasswordSheet.vue'
 import { getTokenDetail, getTokenTransactions } from '@/api/token'
-import { createTradeOrder, getGasPrice, getNativeCoinInfo, getTradeQuote, getUserBalances, ORDER_TYPE } from '@/api/trade'
+import { createTradeOrder, getBalances, getGasPrice, getNativeCoinInfo, getTradeQuote, ORDER_TYPE } from '@/api/trade'
 import { getToken } from '@/utils/request'
 import { chainIcon } from '@/utils/chain'
 import { formatAmount, formatPrice, formatSignedPercent, trendOf } from '@/utils/format'
@@ -221,6 +221,8 @@ const POLL_MS = 10000
 const QUOTE_DEBOUNCE_MS = 500
 const GAS_CHAINS = ['bsc', 'base', 'monad', 'xone', 'xlayer', 'anubis', 'robinhood']
 const PAIR_KEY = 'trade_pair'
+// Limit order trigger (business types.OrderCondition): buy when price <= target, sell when price >= target
+const LIMIT_CONDITION = { BUY: 4 /* LTE */, SELL: 3 /* GTE */ }
 
 const has = (v) => v !== null && v !== undefined && v !== ''
 const formatCount = (v) => (has(v) ? formatAmount(v, { prefix: '' }) : '--')
@@ -679,21 +681,22 @@ export default {
         return
       }
       try {
-        const [wallets, res] = await Promise.all([loadWallets(), getUserBalances({ silent: true })])
+        const chain = this.chain
+        const [wallets, res] = await Promise.all([loadWallets(), getBalances({ silent: true })])
         this.wallets = wallets
+        if (chain !== this.chain) return
         if (res && res.ok && res.data) {
+          // GET /user/balances: { [group_id]: [{ chain, address, assets: [{ address, symbol, amount }] }] }
           const byAddress = {}
           const bySymbol = {}
-          const list = Array.isArray(res.data.wallets) ? res.data.wallets : []
-          list
-            .filter((w) => String(w.chain || '').toLowerCase() === this.chain)
-            .forEach((w) => {
-              const tokens = w.tokens || []
-              tokens.forEach((t) => {
-                const addr = String(t.address || t.token_address || '').toLowerCase()
-                if (addr) byAddress[addr] = t.amount || t.balance || '0'
-                if (t.symbol) bySymbol[t.symbol] = t.amount || t.balance || '0'
-              })
+          Object.values(res.data)
+            .flatMap((group) => (Array.isArray(group) ? group : [group]))
+            .filter((w) => w && String(w.chain || '').toLowerCase() === chain)
+            .flatMap((w) => w.assets || [])
+            .forEach((a) => {
+              const addr = String(a.address || '').toLowerCase()
+              if (addr) byAddress[addr] = a.amount || '0'
+              if (a.symbol) bySymbol[a.symbol] = a.amount || '0'
             })
           this.balances = { byAddress, bySymbol }
         }
@@ -765,11 +768,15 @@ export default {
       const seq = ++this.quoteSeq
       const amountIn = toBaseUnits(this.amount, this.inDecimals)
       if (!amountIn || amountIn === '0') return
+      const payer = walletFor(this.wallets.length ? this.wallets : await loadWallets(), this.chain)
+      if (seq !== this.quoteSeq || !payer || !this.inAsset || !this.outAsset) return
       this.quoting = true
       try {
         const res = await getTradeQuote(
           {
             chain: this.chain,
+            type: this.isBuy ? ORDER_TYPE.BUY_MARKET : ORDER_TYPE.SELL_MARKET,
+            payer,
             token_in: this.inAsset.address,
             token_out: this.outAsset.address,
             amount_in: amountIn,
@@ -782,10 +789,11 @@ export default {
           this.quote = res.data
           this.quoteError = ''
         } else {
-          this.quoteError = (res && res.message) || 'quote failed'
+          this.quoteError = (res && res.error && res.error.message) || 'quote failed'
         }
       } catch (e) {
-        if (seq === this.quoteSeq) this.quoteError = 'quote failed'
+        const bodyErr = e && e.response && e.response.data && e.response.data.error
+        if (seq === this.quoteSeq) this.quoteError = (bodyErr && bodyErr.message) || 'quote failed'
       } finally {
         if (seq === this.quoteSeq) this.quoting = false
       }
@@ -812,8 +820,8 @@ export default {
         showToast(this.isEn ? 'Insufficient balance' : '可用余额不足')
         return
       }
-      const w = walletFor(this.wallets, this.chain)
-      if (!w) {
+      const from = walletFor(this.wallets.length ? this.wallets : await loadWallets(), this.chain)
+      if (!from) {
         showToast(this.isEn ? 'Wallet not found for this chain' : '未找到当前链钱包')
         return
       }
@@ -842,17 +850,19 @@ export default {
             ? ORDER_TYPE.BUY_MARKET
             : ORDER_TYPE.SELL_MARKET
 
+      // POST /v2/trade/order (business entries.CreateOrderV2): readable input_amount; no slippage_bps so the preset /
+      // auto slippage applies (same as TradeQuickSheet); limit orders need `condition`, market orders must not send it
       const payload = {
-        wallet_id: w.id,
         chain: this.chain,
         type,
-        token_in: this.inAsset.address,
-        token_out: this.outAsset.address,
-        amount_in: toBaseUnits(this.amount, this.inDecimals),
+        from,
+        input_mint: this.inAsset.address,
+        output_mint: this.outAsset.address,
+        input_amount: this.amount,
         trigger_price: String(this.orderMode === 'limit' ? this.limitPrice : this.currentPrice || '0'),
-        slippage_bps: this.slippageBps,
         sell_all: this.sellAll
       }
+      if (this.orderMode === 'limit') payload.condition = this.isBuy ? LIMIT_CONDITION.BUY : LIMIT_CONDITION.SELL
       if (secAuth && secAuth.security_password) payload.security_password = secAuth.security_password
       if (secAuth && secAuth.security_ticket) payload.security_ticket = secAuth.security_ticket
 
@@ -868,25 +878,32 @@ export default {
           this.loadAccount()
           if (this.$refs.orders) this.$refs.orders.load()
         } else {
-          const reason = String((res && (res.reason || res.code || res.message)) || '').toLowerCase()
-          if (!secAuth && (reason.includes('security') || reason.includes('password') || reason.includes('ticket'))) {
-            this.pendingPayload = true
-            this.secOpen = true
-          } else {
-            showToast((res && res.message) || this.$t('common.networkError'))
-          }
+          this.onOrderError(res && res.error, secAuth)
         }
       } catch (e) {
-        showToast(this.$t('common.networkError'))
+        // 4xx/5xx: the interceptor rejects with the axios error, body is { ok:false, error:{ reason, message } }
+        const bodyErr = e && e.response && e.response.data && e.response.data.error
+        if (bodyErr) this.onOrderError(bodyErr, secAuth)
+        else showToast(this.$t('common.networkError'))
       } finally {
         this.submitting = false
       }
     },
-    onSecurityConfirm(auth) {
+    onOrderError(err, secAuth) {
+      // trade step-up on and no password sent (business requireSceneStepUp → account.security_password_required)
+      if (!secAuth && err && err.reason === 'account.security_password_required') {
+        this.pendingPayload = true
+        this.secOpen = true
+        return
+      }
+      showToast((err && (err.message || err.reason)) || this.$t('common.networkError'))
+    },
+    onSecurityConfirm(password) {
+      // SecurityPasswordSheet emits the 6-digit password string
       this.secOpen = false
       if (this.pendingPayload) {
         this.pendingPayload = false
-        this.submit(auth)
+        this.submit({ security_password: password })
       }
     },
     openDetail() {

@@ -10,8 +10,8 @@
       <p class="create-success__sub">
         {{
           isEn
-            ? 'Back up your recovery phrase now so you can restore this account later'
-            : '请立即备份助记词，否则换设备或清除数据后可能无法找回该账号'
+            ? 'Back up your recovery phrase now so you can restore this account later. It can be exported only once and will not be shown again after you leave or refresh this page.'
+            : '请立即备份助记词，否则换设备或清除数据后可能无法找回该账号。助记词只能导出一次，离开或刷新本页后将无法再显示。'
         }}
       </p>
 
@@ -42,7 +42,7 @@
 <script>
 import { showConfirmDialog, showToast } from 'vant'
 import { copyText } from '@/utils/clipboard'
-import { clearPendingMnemonic, readPendingWalletMeta } from '@/utils/mnemonicStore'
+import { clearPendingMnemonic, clearPendingMnemonicOnLeave, readPendingWalletMeta } from '@/utils/mnemonicStore'
 
 export default {
   name: 'CreateWalletSuccess',
@@ -51,6 +51,9 @@ export default {
       meta: readPendingWalletMeta(),
       skipping: false
     }
+  },
+  beforeRouteLeave(to) {
+    clearPendingMnemonicOnLeave(to)
   },
   computed: {
     isEn() {
@@ -77,8 +80,8 @@ export default {
         await showConfirmDialog({
           title: this.isEn ? 'Skip backup?' : '确定跳过备份？',
           message: this.isEn
-            ? 'Without the recovery phrase you may permanently lose access to this wallet on a new device.'
-            : '未备份助记词时，换设备或清除浏览器数据后可能永久无法找回该钱包。',
+            ? 'The recovery phrase can be exported only once. If you skip now, you will not be able to export or back it up later, and you may permanently lose access to this wallet on a new device.'
+            : '助记词只能导出一次。跳过后以后将无法再导出备份，换设备或清除浏览器数据后可能永久无法找回该钱包。',
           confirmButtonText: this.isEn ? 'Continue anyway' : '仍要跳过',
           cancelButtonText: this.isEn ? 'Go backup' : '去备份',
           confirmButtonColor: '#fa5151'

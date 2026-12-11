@@ -53,9 +53,16 @@ import { showToast } from 'vant'
 import { errorMessage, quickRegister } from '@/api/auth'
 import { fetchDecryptedMnemonic, getWallets, pickWalletGroup } from '@/api/wallet'
 import { isPasskeySupported, obtainPrivyIdentityToken } from '@/utils/privy'
-import { isMnemonicBackupDone, savePendingMnemonic } from '@/utils/mnemonicStore'
+import { clearPendingMnemonic, savePendingMnemonic } from '@/utils/mnemonicStore'
 
 const DEFAULT_WALLET_NAME = 'Wallet 1'
+// export-mnemonic reasons meaning "no backup possible on this page" (business api/reasons wallet.go / account.go)
+const BACKUP_UNAVAILABLE_REASONS = [
+  'wallet.mnemonic_unavailable',
+  'wallet.mnemonic_exported',
+  'account.security_password_required',
+  'account.security_password_not_set'
+]
 
 export default {
   name: 'CreateWalletProgress',
@@ -107,6 +114,14 @@ export default {
     goLogin() {
       this.$router.replace('/login')
     },
+    async finishToAssets() {
+      clearPendingMnemonic()
+      await this.paintStep(2)
+      await new Promise((r) => setTimeout(r, 280))
+      this.running = false
+      this.activeStep = 3
+      this.$router.replace('/assets')
+    },
     async paintStep(step) {
       this.activeStep = step
       await new Promise((r) => setTimeout(r, 420))
@@ -145,6 +160,13 @@ export default {
         }
         this.created = !!(res.data && res.data.created)
 
+        // Each phrase can be exported only once (backend). Only a wallet created just now gets the backup flow;
+        // an existing account (re-login via Passkey) goes straight home without spending that one export.
+        if (!this.created) {
+          await this.finishToAssets()
+          return
+        }
+
         const walletsRes = await getWallets({ silent: true })
         const group = pickWalletGroup(walletsRes && walletsRes.ok ? walletsRes.data : [])
         if (!group) throw new Error(this.isEn ? 'Wallet list empty' : '钱包列表为空')
@@ -153,13 +175,12 @@ export default {
         try {
           mnemonic = await fetchDecryptedMnemonic(group.groupId, { silent: true })
         } catch (mnErr) {
-          if (mnErr && mnErr.reason === 'wallet.mnemonic_unavailable') {
-            // Legacy wallets without mnemonic — skip backup
-            await this.paintStep(2)
-            await new Promise((r) => setTimeout(r, 280))
-            this.running = false
-            this.activeStep = 3
-            this.$router.replace('/assets')
+          // 4xx → axios error (reason in response.data.error); 200 + ok:false → err.reason
+          const body = mnErr && mnErr.response && mnErr.response.data
+          const reason = (mnErr && mnErr.reason) || (body && body.error && body.error.reason)
+          if (BACKUP_UNAVAILABLE_REASONS.includes(reason)) {
+            // No phrase / already exported / needs security password: can't back up here — already signed in
+            await this.finishToAssets()
             return
           }
           throw mnErr
@@ -176,13 +197,6 @@ export default {
         await new Promise((r) => setTimeout(r, 500))
         this.activeStep = 3
         this.running = false
-
-        // Same passkey re-login + already backed up on this browser → home
-        if (!this.created && isMnemonicBackupDone()) {
-          await new Promise((r) => setTimeout(r, 280))
-          this.$router.replace('/assets')
-          return
-        }
 
         await new Promise((r) => setTimeout(r, 280))
         this.$router.replace('/create-wallet/success')

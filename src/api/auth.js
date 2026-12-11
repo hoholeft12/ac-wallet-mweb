@@ -1,5 +1,6 @@
 import request, { clearToken, getToken, setToken } from '@/utils/request'
 import { resetHomePopupSessions } from '@/utils/homePopups'
+import { clearPendingMnemonic } from '@/utils/mnemonicStore'
 
 /**
  * 登录。邮箱 / UID 登录在密码通过后必须再带 2FA：
@@ -56,6 +57,7 @@ export const logout = async (config = {}) => {
     return await request({ url: '/user/logout', method: 'DELETE', silent: true, ...config })
   } finally {
     clearToken()
+    clearPendingMnemonic()
     resetHomePopupSessions()
     try {
       sessionStorage.removeItem('ac_user_avatar')

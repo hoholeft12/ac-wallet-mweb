@@ -45,7 +45,12 @@
 
 <script>
 import { showToast } from 'vant'
-import { markMnemonicBackupDone, readPendingMnemonic } from '@/utils/mnemonicStore'
+import {
+  clearPendingMnemonicOnLeave,
+  markMnemonicBackupDone,
+  readPendingMnemonic,
+  readPendingWalletMeta
+} from '@/utils/mnemonicStore'
 
 export default {
   name: 'MnemonicVerify',
@@ -56,6 +61,9 @@ export default {
       picked: [null, null, null],
       submitting: false
     }
+  },
+  beforeRouteLeave(to) {
+    clearPendingMnemonicOnLeave(to)
   },
   computed: {
     isEn() {
@@ -71,8 +79,12 @@ export default {
       .split(/\s+/)
       .filter(Boolean)
     if (this.words.length !== 12) {
-      showToast(this.isEn ? 'Mnemonic missing' : '助记词丢失')
-      this.$router.replace('/create-wallet')
+      showToast(
+        this.isEn
+          ? 'Recovery phrase is no longer available (it can be exported only once)'
+          : '助记词已失效（只能导出一次，刷新或离开页面后无法再显示）'
+      )
+      this.$router.replace('/assets')
       return
     }
     this.buildSlots()
@@ -110,7 +122,7 @@ export default {
       }
       this.submitting = true
       try {
-        markMnemonicBackupDone()
+        markMnemonicBackupDone(readPendingWalletMeta().groupId)
         showToast(this.isEn ? 'Backup verified' : '备份验证成功')
         this.$router.replace('/assets')
       } finally {
