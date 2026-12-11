@@ -174,18 +174,9 @@ const readPreset = () => {
   }
 }
 
-const isSecurityPwdError = (err) => {
-  const code = String((err && err.code) || '').toLowerCase()
-  const msg = String((err && err.message) || '').toLowerCase()
-  return (
-    code.includes('security_password') ||
-    code.includes('security_ticket') ||
-    code.includes('password') ||
-    msg.includes('security_password') ||
-    msg.includes('security password') ||
-    msg.includes('安全密码')
-  )
-}
+// trade step-up on and no password sent: business requireSceneStepUp → error.reason account.security_password_required
+// (same check as Trade.vue onOrderError; 4xx bodies arrive as e.response.data.error)
+const isSecurityPwdError = (err) => !!err && err.reason === 'account.security_password_required'
 
 /** Flutter TokenQuickTradeSheet: market buy / sell of the detail token against the chain's stables / native */
 export default {

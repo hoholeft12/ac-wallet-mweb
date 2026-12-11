@@ -226,6 +226,8 @@ const LIMIT_CONDITION = { BUY: 4 /* LTE */, SELL: 3 /* GTE */ }
 
 const has = (v) => v !== null && v !== undefined && v !== ''
 const formatCount = (v) => (has(v) ? formatAmount(v, { prefix: '' }) : '--')
+// one row per fill: (tx_hash, log_index) — same key shape as TokenTradesPanel
+const tradeKey = (hash, logIndex, trader) => `${hash || ''}-${logIndex || ''}-${trader || ''}`
 
 function readSavedPair() {
   try {
@@ -282,6 +284,8 @@ export default {
       tape: [],
       tapeLoading: false,
       gasGwei: '',
+      // quote gas_reserve (business QuoteReport.GasReserve, readable native amount): kept back by「全部」when paying native
+      gasReserve: '',
       customSlippageBps: null,
       sheet: false,
       modeSheet: false,
@@ -532,6 +536,7 @@ export default {
       this.quoteError = ''
       this.tape = []
       this.gasGwei = ''
+      this.gasReserve = ''
       this.loadDetail()
       this.loadTape()
       this.loadGas()
@@ -567,8 +572,13 @@ export default {
       if (rows !== this.tapeRows) this.tapeRows = rows
     },
     subWs() {
-      this.unsubWs()
       const priceTopic = priceTopicOf(this.detail, this.chain, this.address)
+      const txTopic = transactionTopicOf(this.detail, this.address)
+      // loadDetail polls every POLL_MS: keep the live subscriptions when the topics didn't change
+      const wsKey = `${priceTopic || ''}|${txTopic || ''}`
+      if (wsKey === this._wsKey && (this._wsPriceOff || this._wsTxOff)) return
+      this.unsubWs()
+      this._wsKey = wsKey
       if (priceTopic) {
         this._wsPriceOff = wsClient.subscribe(priceTopic, (data) => {
           if (!data || typeof data !== 'object') return
@@ -582,14 +592,12 @@ export default {
           }
         })
       }
-      const txTopic = transactionTopicOf(this.detail, this.address)
       if (txTopic) {
         this._wsTxOff = wsClient.subscribe(txTopic, (payload) => {
-          if (!payload) return
-          const key = String(payload.id || payload.tx_hash || payload.hash || `${payload.timestamp || ''}-${payload.trader_address || ''}`)
-          if (!key || key === '-') return
+          if (!payload || !(payload.id || payload.tx_hash)) return
+          // websocketx.OnTransaction: (id, log_index) is unique — same key shape as TokenTradesPanel / loadTape
           const row = {
-            key,
+            key: tradeKey(payload.id || payload.tx_hash, payload.log_index, payload.trader_address),
             buy: String(payload.type || '').toLowerCase() === 'buy',
             price: formatPrice(payload.base_token_usd_price || payload.price),
             usd: formatAmount(payload.usd_amount)
@@ -599,6 +607,7 @@ export default {
       }
     },
     unsubWs() {
+      this._wsKey = ''
       if (this._wsPriceOff) {
         this._wsPriceOff()
         this._wsPriceOff = null
@@ -651,11 +660,12 @@ export default {
           { silent: true }
         )
         const list = (res && res.ok && ((res.data && res.data.list) || (Array.isArray(res.data) ? res.data : []))) || []
-        this.tape = list.slice(0, TAPE_ROWS_MAX).map((tx, i) => ({
-          key: tx.tx_hash || tx.hash || `${tx.timestamp || tx.tx_timestamp || ''}-${i}`,
-          buy: String(tx.type || tx.tx_type || '').toLowerCase() === 'buy',
-          price: formatPrice(tx.price_usd || tx.base_token_usd_price || tx.price),
-          usd: formatAmount(tx.amount_usd || tx.usd_amount || tx.volume_usd)
+        // models.UniversalTransaction: tx_hash + log_index unique, tx_type Buy/Sell, base_token_usd_price, usd_amount
+        this.tape = list.slice(0, TAPE_ROWS_MAX).map((tx) => ({
+          key: tradeKey(tx.tx_hash || tx.hash, tx.log_index, tx.trader_address),
+          buy: String(tx.tx_type || tx.type || '').toLowerCase() === 'buy',
+          price: formatPrice(tx.base_token_usd_price),
+          usd: formatAmount(tx.usd_amount)
         }))
         this.$nextTick(() => this.syncTapeHeight())
       } catch (e) {
@@ -668,8 +678,10 @@ export default {
       if (!GAS_CHAINS.includes(this.chain)) return
       try {
         const res = await getGasPrice(this.chain, { silent: true })
-        const g = res && res.ok && res.data && (res.data.standard || res.data.fast || res.data.gas_price)
-        if (has(g)) this.gasGwei = Number(g).toFixed(1)
+        // models.EstimateGas: { recommended: { value } } in wei (same read as TradeQuickSheet)
+        const chain = this.chain
+        const wei = Number(res && res.ok && res.data && (res.data.recommended || res.data.medium || {}).value)
+        if (chain === this.chain && wei > 0) this.gasGwei = displayAmount(wei / 1e9, 3)
       } catch (e) {
         // optional
       }
@@ -752,9 +764,18 @@ export default {
       }
       this.percent = p
       this.sellAll = !this.isBuy && p === 100
-      const val = p === 100 ? this.availableRaw : plainDecimal((avail * p) / 100, Math.min(this.inDecimals, 6))
+      // paying with the native coin: keep the quoted gas_reserve back (falls back to the full balance if nothing is left)
+      const spendable = this.nativeSpendable()
+      const base = spendable !== null ? spendable : this.availableRaw
+      const val = p === 100 ? base : plainDecimal((Number(base) * p) / 100, Math.min(this.inDecimals, 6))
       this.amount = sanitizeAmount(String(val), Math.min(this.inDecimals, 8))
       this.scheduleQuote()
+    },
+    nativeSpendable() {
+      if (!this.inAsset || !this.inAsset.native || !has(this.gasReserve) || this.availableRaw === null) return null
+      // floor to 8 decimals so float error never goes above balance − reserve
+      const left = Math.floor((Number(this.availableRaw) - Number(this.gasReserve)) * 1e8) / 1e8
+      return left > 0 ? plainDecimal(left, 8) : null
     },
     scheduleQuote() {
       clearTimeout(this.quoteTimer)
@@ -786,6 +807,16 @@ export default {
         )
         if (seq !== this.quoteSeq) return
         if (res && res.ok && res.data) {
+          if (this.inAsset && this.inAsset.native && has(res.data.gas_reserve)) {
+            this.gasReserve = res.data.gas_reserve
+            // first「全部」before any reserve was known: shrink to balance − gas_reserve and quote again
+            const spendable = this.nativeSpendable()
+            if (this.percent === 100 && spendable !== null && this.amountNum > Number(spendable)) {
+              this.amount = sanitizeAmount(spendable, Math.min(this.inDecimals, 8))
+              this.scheduleQuote()
+              return
+            }
+          }
           this.quote = res.data
           this.quoteError = ''
         } else {
@@ -799,7 +830,8 @@ export default {
       }
     },
     onPresetSaved(preset) {
-      if (preset && preset.slippage_bps) this.customSlippageBps = Number(preset.slippage_bps)
+      // TradePresetSheet emits { slippage (percent, e.g. 1 = 1%), mev, priorityFee }
+      if (preset && Number(preset.slippage) > 0) this.customSlippageBps = Math.round(Number(preset.slippage) * 100)
       this.scheduleQuote()
     },
     async submit(secAuth = null) {
