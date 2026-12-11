@@ -35,6 +35,13 @@
       <button v-if="revealed" class="mnemonic-backup__copy" type="button" @click="copy">
         {{ isEn ? 'Copy phrase' : '复制助记词' }}
       </button>
+      <p v-if="revealed" class="mnemonic-backup__copy-hint">
+        {{
+          isEn
+            ? 'Other apps or keyboard cloud sync may read the clipboard. Writing it down by hand is safer; the clipboard is cleared after 60 seconds.'
+            : '复制有风险：剪贴板可能被其他应用或输入法云同步读取，建议手抄。复制后 60 秒会尝试清空剪贴板。'
+        }}
+      </p>
     </main>
 
     <footer class="mnemonic-backup__footer">
@@ -49,6 +56,30 @@
 import { showToast } from 'vant'
 import { copyText } from '@/utils/clipboard'
 import { clearPendingMnemonicOnLeave, readPendingMnemonic } from '@/utils/mnemonicStore'
+
+const CLIPBOARD_CLEAR_MS = 60 * 1000
+let clipboardTimer = null
+
+// Clear the clipboard only if it still holds the phrase; if it can't be read, overwrite it anyway.
+// Module-level timer: keeps running after leaving this page (e.g. on to verify).
+function scheduleClipboardClear(text) {
+  clearTimeout(clipboardTimer)
+  clipboardTimer = setTimeout(async () => {
+    clipboardTimer = null
+    const cb = navigator.clipboard
+    if (!cb || !window.isSecureContext) return
+    try {
+      if (typeof cb.readText === 'function' && (await cb.readText()) !== text) return
+    } catch (e) {
+      // read denied / unsupported: fall through and overwrite
+    }
+    try {
+      await cb.writeText('')
+    } catch (e) {
+      // page not focused etc. — nothing more we can do
+    }
+  }, CLIPBOARD_CLEAR_MS)
+}
 
 export default {
   name: 'MnemonicBackup',
@@ -85,11 +116,12 @@ export default {
     async copy() {
       const text = this.words.join(' ')
       const ok = await copyText(text)
+      if (ok) scheduleClipboardClear(text)
       showToast(
         ok
           ? this.isEn
-            ? 'Copied — store it offline, then clear clipboard'
-            : '已复制，请离线保存后清空剪贴板'
+            ? 'Copied — clipboard will be cleared in 60s'
+            : '已复制，60 秒后将尝试清空剪贴板'
           : this.$t('common.copyFailed')
       )
     },
@@ -189,6 +221,12 @@ export default {
     color: #8c8c8c;
     font-size: 22px;
     font-weight: 400;
+  }
+  &__copy-hint {
+    margin: 16px 0 0;
+    font-size: 22px;
+    line-height: 1.5;
+    color: #8c8c8c;
   }
   &__copy {
     margin-top: 32px;
