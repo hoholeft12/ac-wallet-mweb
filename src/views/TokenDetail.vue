@@ -329,6 +329,8 @@ export default {
     this.resetAndLoad()
   },
   beforeUnmount() {
+    // a detail response landing after leaving must not subscribe again
+    this._detailSeq = (this._detailSeq || 0) + 1
     this.unsubWs()
   },
   methods: {
@@ -373,9 +375,12 @@ export default {
     },
     async loadDetail() {
       if (!this.chain || !this.address) return
+      // route switches / refresh can overlap: only the latest request may write detail and subscribe
+      const seq = (this._detailSeq = (this._detailSeq || 0) + 1)
       this.loading = true
       try {
         const res = await getTokenDetail(this.chain, this.address, { silent: true })
+        if (seq !== this._detailSeq) return
         if (res && res.ok && res.data) {
           this.detail = res.data
           if (typeof res.data.favorited === 'boolean') this.favorite = res.data.favorited
@@ -386,7 +391,7 @@ export default {
       } catch (e) {
         // handled by empty state
       } finally {
-        this.loading = false
+        if (seq === this._detailSeq) this.loading = false
       }
     },
     async loadFavorite() {

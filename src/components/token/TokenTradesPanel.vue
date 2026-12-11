@@ -79,7 +79,10 @@ export default {
           tx_timestamp: payload.timestamp
         })
         if (this.list.some((r) => r.key === row.key)) return
-        this.list = [row, ...this.list].slice(0, MAX_LIVE)
+        // cap only the live rows on top; never cut the history the user already paged in
+        row.live = true
+        const live = [row, ...this.list.filter((r) => r.live)].slice(0, MAX_LIVE)
+        this.list = [...live, ...this.list.filter((r) => !r.live)]
       })
     },
     unsubWs() {

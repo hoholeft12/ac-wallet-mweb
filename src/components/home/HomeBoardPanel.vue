@@ -227,6 +227,16 @@ export default {
     this._flashTimers = new Map()
     this.refresh()
   },
+  // Home is kept alive: drop the (up to MAX_WS_SUBS) price topics while another tab is shown
+  activated() {
+    if (!this._inactive) return
+    this._inactive = false
+    this.syncPriceSubs()
+  },
+  deactivated() {
+    this._inactive = true
+    this.clearPriceSubs()
+  },
   beforeUnmount() {
     this.clearPriceSubs()
   },
@@ -242,6 +252,8 @@ export default {
       }
     },
     syncPriceSubs() {
+      // a list load finishing after leaving Home must not resubscribe
+      if (this._inactive) return
       if (!this._priceUnsubs) this._priceUnsubs = new Map()
       const targetTopics = new Map()
       const max = Math.min(this.list.length, MAX_WS_SUBS)
