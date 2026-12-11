@@ -553,7 +553,7 @@ export default {
 
     onTokenSelect(row) {
       if (!row.chain || !row.address) return showToast(this.$t('home.missingToken'))
-      this.$router.push({ path: '/trade', query: { chain: row.chain, address: row.address } })
+      this.$router.push(`/token/${encodeURIComponent(row.chain)}/${encodeURIComponent(row.address)}`)
     }
   }
 }

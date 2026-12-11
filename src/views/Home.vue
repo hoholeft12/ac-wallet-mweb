@@ -113,7 +113,7 @@ export default {
 
     goTrade(token) {
       if (!token || !token.chain || !token.address) return showToast(this.$t('home.missingToken'))
-      this.$router.push({ path: '/trade', query: { chain: token.chain, address: token.address } })
+      this.$router.push(`/token/${encodeURIComponent(token.chain)}/${encodeURIComponent(token.address)}`)
     }
   }
 }

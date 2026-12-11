@@ -56,26 +56,26 @@ export default {
   position: relative;
   margin: 0 32px;
   border-radius: 24px;
-  background: #000000;
+  background: var(--bg-card);
   overflow: hidden;
   transform: translateZ(0);
 
   &__swipe {
-    height: 280px;
-    background: #000000;
+    height: 168px;
+    background: var(--bg-card);
   }
   &__img {
     display: block;
     width: 100%;
-    height: auto;
+    height: 100%;
     object-fit: cover;
-    object-position: top center;
+    object-position: center;
   }
   &__dots {
     position: absolute;
     left: 0;
     right: 0;
-    bottom: 20px;
+    bottom: 16px;
     display: flex;
     justify-content: center;
     gap: 10px;
@@ -88,7 +88,7 @@ export default {
     background: rgba(255, 255, 255, 0.35);
     transition: width 0.2s;
     &.is-active {
-      width: 28px;
+      width: 16px;
       background: var(--accent);
     }
   }

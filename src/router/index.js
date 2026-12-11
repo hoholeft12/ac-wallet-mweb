@@ -44,10 +44,8 @@ const routes = [
   {
     path: '/token/:chain/:address',
     name: 'TokenDetail',
-    redirect: (to) => ({
-      path: '/trade',
-      query: { chain: to.params.chain, address: to.params.address }
-    })
+    component: () => import('@/views/TokenDetail.vue'),
+    meta: { title: '代币详情', hideTabBar: true }
   },
   { path: '/:pathMatch(.*)*', redirect: '/' }
 ]

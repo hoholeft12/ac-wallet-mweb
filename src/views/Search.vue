@@ -259,7 +259,7 @@ export default {
       this.goToken(token.chain, token.address)
     },
     goToken(chain, address) {
-      this.$router.push({ path: '/trade', query: { chain, address } })
+      this.$router.push(`/token/${encodeURIComponent(chain)}/${encodeURIComponent(address)}`)
     }
   }
 }

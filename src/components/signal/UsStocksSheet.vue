@@ -208,7 +208,7 @@ export default {
     onSelect(row) {
       if (!row || !row.chain || !row.address) return
       this.$emit('update:show', false)
-      this.$router.push({ path: '/trade', query: { chain: row.chain, address: row.address } })
+      this.$router.push(`/token/${encodeURIComponent(row.chain)}/${encodeURIComponent(row.address)}`)
     },
     onLogoError(e) {
       if (e.target.src !== placeholder) e.target.src = placeholder

@@ -68,9 +68,11 @@ export default {
     },
     openToken(token, side) {
       if (!token || !token.chain || !token.address) return
-      const query = { chain: token.chain, address: token.address }
-      if (side) query.side = side
-      this.$router.push({ path: '/trade', query })
+      if (side) {
+        this.$router.push({ path: '/trade', query: { chain: token.chain, address: token.address, side } })
+        return
+      }
+      this.$router.push(`/token/${encodeURIComponent(token.chain)}/${encodeURIComponent(token.address)}`)
     },
     quickTrade(token) {
       this.openToken(token, 'buy')
