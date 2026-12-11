@@ -400,7 +400,6 @@
 import { ActionSheet, Popup, showToast } from 'vant'
 import request, { setToken } from '@/utils/request'
 import { resetHomePopupSessions } from '@/utils/homePopups'
-import { isPasskeySupported } from '@/utils/privy'
 import { connectInjectedWallet, connectWalletConnect, hasInjectedWallet, utf8ToHex } from '@/utils/walletConnect'
 import {
   errorMessage,
@@ -408,7 +407,6 @@ import {
   isTwoFactorRequired,
   login,
   loginExists,
-  quickRegister,
   registerEmail,
   sendVerifyCode
 } from '@/api/auth'
@@ -609,27 +607,8 @@ export default {
     onCreateWallet() {
       if (this.busy) return
       // Full Flutter-aligned flow: Passkey ceremony → register → mnemonic backup
+      // (without WebAuthn the progress page falls back to device quick create, still with backup)
       this.$router.push('/create-wallet')
-    },
-
-    async runDeviceQuickCreate() {
-      if (this.busy) return
-      // Only used as an emergency fallback from CreateWalletProgress "other methods" path via login;
-      // Keep for non-HTTPS local debugging when user lands here somehow.
-      if (isPasskeySupported()) {
-        this.$router.push('/create-wallet')
-        return
-      }
-      this.busy = 'create'
-      try {
-        const res = await quickRegister({ wallet_name: DEFAULT_WALLET_NAME }, { silent: true })
-        if (res && res.ok) return this.onLoggedIn(this.$t('auth.walletCreated'))
-        showToast((res && res.error && res.error.message) || this.tr('auth.createFailed'))
-      } catch (err) {
-        showToast(errorMessage(err, this.tr('auth.createFailed')))
-      } finally {
-        this.busy = ''
-      }
     },
 
     onConnectWallet() {

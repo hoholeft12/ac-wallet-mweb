@@ -73,7 +73,9 @@ export default {
       failed: false,
       offerOtherLogin: false,
       errorMessage: '',
-      created: false
+      created: false,
+      // No WebAuthn here (in-app browsers / non-HTTPS): fall back to device quick create, still with mnemonic backup
+      deviceMode: !isPasskeySupported()
     }
   },
   computed: {
@@ -81,6 +83,11 @@ export default {
       return this.$i18n.locale === 'en'
     },
     steps() {
+      if (this.deviceMode) {
+        return this.isEn
+          ? ['Quick create on this device', 'Create custodial wallet', 'Secure this device']
+          : ['本设备快捷创建', '创建托管钱包地址', '完成本机设备保护']
+      }
       return this.isEn
         ? ['Verify Passkey identity', 'Create custodial wallet', 'Secure this device']
         : ['验证 Passkey 身份', '创建托管钱包地址', '完成本机设备保护']
@@ -92,6 +99,11 @@ export default {
     },
     subtitle() {
       if (this.failed) return this.isEn ? 'Please retry or choose another sign-in method' : '请重试或选择其他登录方式'
+      if (this.deviceMode) {
+        return this.isEn
+          ? 'Passkey is not available in this browser; creating a wallet bound to this device. Back up your recovery phrase next.'
+          : '当前浏览器不支持 Passkey，将创建绑定本设备的钱包，接下来请务必备份助记词'
+      }
       return this.isEn
         ? 'Complete the system Passkey prompt to continue'
         : '请在系统弹窗中完成 Passkey / 生物识别验证'
@@ -138,27 +150,20 @@ export default {
       try {
         // Step 1 — Privy Passkey (MUST show OS biometric / account picker)
         await this.paintStep(0)
-        if (!isPasskeySupported()) {
-          const err = new Error(
-            this.isEn
-              ? 'Passkey requires HTTPS and a supported browser'
-              : '当前环境不支持 Passkey（需要 HTTPS）'
-          )
-          err.code = 'PASSKEY_UNSUPPORTED'
-          throw err
-        }
-        const identityToken = await obtainPrivyIdentityToken()
+        // Device mode: register/quick without identity_token (business QuickRegister device-id path)
+        const identityToken = this.deviceMode ? '' : await obtainPrivyIdentityToken()
 
         // Step 2 — register/quick + pull mnemonic
         await this.paintStep(1)
-        const res = await quickRegister(
-          { wallet_name: DEFAULT_WALLET_NAME, identity_token: identityToken },
-          { silent: true }
-        )
+        const body = { wallet_name: DEFAULT_WALLET_NAME }
+        if (identityToken) body.identity_token = identityToken
+        const res = await quickRegister(body, { silent: true })
         if (!res || !res.ok) {
           throw new Error((res && res.error && res.error.message) || (this.isEn ? 'Register failed' : '注册失败'))
         }
-        this.created = !!(res.data && res.data.created)
+        // The device path never returns `created`; always try the backup there — an already exported phrase
+        // comes back as wallet.mnemonic_exported and goes straight home below.
+        this.created = this.deviceMode || !!(res.data && res.data.created)
 
         // Each phrase can be exported only once (backend). Only a wallet created just now gets the backup flow;
         // an existing account (re-login via Passkey) goes straight home without spending that one export.
