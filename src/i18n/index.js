@@ -183,7 +183,8 @@ export const messages = {
       interval15m: '15分',
       interval1h: '1时',
       interval4h: '4时',
-      interval1d: '1日'
+      interval1d: '1日',
+      interval1w: '1周'
     },
     assets: {
       notLoggedIn: '未登录',
@@ -448,7 +449,8 @@ export const messages = {
       interval15m: '15m',
       interval1h: '1h',
       interval4h: '4h',
-      interval1d: '1d'
+      interval1d: '1d',
+      interval1w: '1w'
     },
     assets: {
       notLoggedIn: 'Not signed in',

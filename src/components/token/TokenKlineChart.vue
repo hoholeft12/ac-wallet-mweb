@@ -41,7 +41,7 @@ const DOWN = '#FA5151'
 const LIMIT = 300
 const POLL_MS = 10000
 
-const INTERVALS = ['1m', '5m', '15m', '1h', '4h', '1d']
+const INTERVALS = ['1m', '5m', '15m', '1h', '4h', '1d', '1w']
 
 const LOCAL = {
   zh: { open: '开', high: '高', low: '低', close: '收', failed: 'K 线加载失败', empty: '暂无 K 线数据' },
