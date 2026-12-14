@@ -95,15 +95,9 @@
       <template v-else>
         <div class="page-assets__tabs-wrap">
           <div class="page-assets__tabs">
-            <span
-              v-for="t in tabs"
-              :key="t.key"
-              class="page-assets__tab"
-              :class="{ 'is-active': tab === t.key }"
-              @click="tab = t.key"
-            >
-              {{ t.label }}
-              <i v-if="tab === t.key" />
+            <span class="page-assets__tab is-active">
+              {{ $t('assets.tabTokens') }}
+              <i />
             </span>
           </div>
           <svg class="page-assets__search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" @click="toggleSearch">
@@ -129,7 +123,7 @@
           <button class="page-assets__retry" type="button" @click="load">{{ $t('common.retry') }}</button>
         </div>
         <div v-else-if="!rows.length" class="page-assets__state">
-          <p>{{ tab === 'token' ? $t('assets.noTokens') : $t('assets.noPositions') }}</p>
+          <p>{{ $t('assets.noTokens') }}</p>
           <p class="page-assets__state-sub">{{ keyword || hideSmall ? tr('assets.emptyFilterHint') : tr('assets.emptyHint') }}</p>
         </div>
         <div v-else class="page-assets__list">
@@ -137,7 +131,7 @@
             v-for="t in rows"
             :key="t.key"
             :token="t"
-            :mode="tab === 'token' ? 'token' : 'position'"
+            mode="token"
             :hidden="hideBalance"
             @select="onTokenSelect"
           />
@@ -178,7 +172,7 @@
 import { ActionSheet, showConfirmDialog, showToast } from 'vant'
 import AssetRow from '@/components/assets/AssetRow.vue'
 import AssetsCurve from '@/components/assets/AssetsCurve.vue'
-import { getBalances, getCurveRecords, getPositions, getWallets } from '@/api/assets'
+import { getBalances, getCurveRecords, getWallets } from '@/api/assets'
 import { buildTransferAssets, isPortfolioBaseToken, showPortfolioAsset } from '@/utils/transferAssets'
 import { logout } from '@/api/auth'
 import { getToken } from '@/utils/request'
@@ -269,7 +263,6 @@ export default {
       copyIcon,
       avatarBroken: false,
       loggedIn: !!getToken(),
-      tab: 'token',
       refreshing: false,
       loading: false,
       loaded: false,
@@ -286,19 +279,12 @@ export default {
       groupFilter: '',
       walletList: [], // GET /wallet
       balances: emptyBook(),
-      positions: emptyBook(),
       curve: []
     }
   },
   computed: {
     actions() {
       return ACTIONS.map((a) => ({ ...a, label: this.$t(`assets.${a.key}`) }))
-    },
-    tabs() {
-      return [
-        { key: 'token', label: this.$t('assets.tabTokens') },
-        { key: 'position', label: this.$t('assets.tabPositions') }
-      ]
     },
     accountActions() {
       const nextLang = this.$i18n.locale === 'zh' ? this.$t('common.enLabel') : this.$t('common.zhLabel')
@@ -312,21 +298,15 @@ export default {
       return this.balances.wallets.filter((w) => this.inScope(w))
     },
     scopedTokens() {
-      const src = this.tab === 'token' ? this.balances.tokens : this.positions.tokens
-      return src.filter((t) => this.inScope(t))
+      return this.balances.tokens.filter((t) => this.inScope(t))
     },
     rows() {
       const kw = this.keyword.toLowerCase()
       return this.scopedTokens
         .filter((t) => {
-          if (this.tab === 'token') {
-            if (!showPortfolioAsset(t)) return false
-          } else if (t.is_hidden || !(num(t.amount) > 0)) {
-            return false
-          }
+          if (!showPortfolioAsset(t)) return false
           if (kw && !`${t.symbol} ${t.name} ${t.address} ${t.chain}`.toLowerCase().includes(kw)) return false
-          if (this.hideSmall && this.tab === 'token' && !isPortfolioBaseToken(t) && !(num(t.usd_amount) > 1)) return false
-          if (this.hideSmall && this.tab !== 'token' && !(num(t.usd_amount) > 1)) return false
+          if (this.hideSmall && !isPortfolioBaseToken(t) && !(num(t.usd_amount) > 1)) return false
           return true
         })
         .sort((a, b) => num(b.usd_amount) - num(a.usd_amount))
@@ -447,7 +427,6 @@ export default {
       this.groupFilter = ''
       this.walletList = []
       this.balances = emptyBook()
-      this.positions = emptyBook()
       this.curve = []
     },
 
@@ -461,9 +440,8 @@ export default {
       this.loadError = false
       const silent = { silent: true }
       const end = Date.now()
-      const [bal, pos, wal, cur] = await Promise.allSettled([
+      const [bal, wal, cur] = await Promise.allSettled([
         getBalances(silent),
-        getPositions(silent),
         getWallets(silent),
         getCurveRecords({ startTime: end - DAY_MS, endTime: end }, silent)
       ])
@@ -484,7 +462,6 @@ export default {
         }
         this.balances = flat
       } else this.loadError = true
-      if (ok(pos)) this.positions = flatten(pos.value.data)
       if (ok(wal) && Array.isArray(wal.value.data)) this.walletList = wal.value.data
       this.curve = ok(cur) && Array.isArray(cur.value.data) ? cur.value.data : []
       this.loaded = true
