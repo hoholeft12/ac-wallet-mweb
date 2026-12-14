@@ -42,7 +42,7 @@
       <span class="row__label">{{ isBuy ? $t('trade.payWith') : $t('trade.receiveWith') }}</span>
       <span class="row__value">
         {{ paySymbol }}
-        <svg viewBox="0 0 12 12" width="24" height="24" fill="none">
+        <svg class="row__caret" viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true">
           <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </span>
@@ -62,14 +62,19 @@
 
     <div class="pct">
       <span
-        v-for="p in percents"
-        :key="p"
+        v-for="(slot, i) in quickSlots"
+        :key="`${slot}-${i}`"
         class="pct__chip"
-        :class="{ 'is-active': percent === p }"
-        @click="applyPercent(p)"
+        :class="{ 'is-active': slotIndex === i }"
+        @click="applySlot(i)"
       >
-        {{ p }}%
+        {{ isBuy ? slot : slot }}
       </span>
+    </div>
+
+    <div v-if="isBuy" class="tpsl" @click="doubleOut = !doubleOut">
+      <span class="tpsl__box" :class="{ 'is-on': doubleOut }" />
+      <span>{{ $t('trade.doubleOut') }}</span>
     </div>
 
     <div class="info">
@@ -136,19 +141,45 @@ import { chainIcon } from '@/utils/chain'
 import { formatAmount, formatPrice, formatSignedPercent, shortAddress, trendOf } from '@/utils/format'
 import {
   DEFAULT_SLIPPAGE_BPS,
+  amountExceedsAvailable,
+  amountMeetsMinUnit,
+  balanceOf,
+  buildFollowUpOrders,
+  buyGasBlock,
+  compareDecimal,
   displayAmount,
+  forgetGasReserve,
   fromBaseUnits,
+  gasBlockMessage,
+  gasReserveOf,
+  indexBalances,
+  isSameTradeAsset,
+  isSecurityPasswordFailure,
+  isSecurityStepUp,
+  loadTradeSetting,
   loadWallets,
-  plainDecimal,
+  nativeBalanceOf,
+  oneClickBuySlots,
+  oneClickSellSlots,
+  percentOf,
   platformFeeBps,
   quoteAssetsFor,
+  quoteOutDecimals,
+  recordGasFromError,
+  recordGasReserve,
+  resolveOrderPreset,
   sanitizeAmount,
+  sellSlotPercent,
+  spendableAfterGas,
   toBaseUnits,
+  visibleSlippageBps,
   walletFor
 } from '@/utils/trade'
+import { goLogin } from '@/utils/loginRedirect'
 
-const PERCENTS = [25, 50, 75, 100]
 const QUOTE_DEBOUNCE_MS = 500
+const QUOTE_TTL_MS = 30000
+const QUOTE_REFRESH_MS = 20000
 const GAS_CHAINS = ['bsc', 'base', 'monad', 'xone', 'xlayer', 'anubis', 'robinhood']
 
 const LOCAL = {
@@ -174,10 +205,6 @@ const readPreset = () => {
   }
 }
 
-// trade step-up on and no password sent: business requireSceneStepUp → error.reason account.security_password_required
-// (same check as Trade.vue onOrderError; 4xx bodies arrive as e.response.data.error)
-const isSecurityPwdError = (err) => !!err && err.reason === 'account.security_password_required'
-
 /** Flutter TokenQuickTradeSheet: market buy / sell of the detail token against the chain's stables / native */
 export default {
   name: 'TradeQuickSheet',
@@ -196,18 +223,23 @@ export default {
   data() {
     return {
       placeholder,
-      percents: PERCENTS,
       natives: [],
       payIndex: 0,
       isBuy: this.side !== 'sell',
       amount: '',
       percent: null,
       sellAll: false,
+      slotIndex: -1,
+      doubleOut: false,
       quote: null,
+      quoteAt: 0,
+      quoteFor: '',
       quoting: false,
       quoteError: '',
       wallets: [],
       balances: null,
+      balancesFailed: false,
+      tradeSetting: null,
       gasGwei: '',
       paySheet: false,
       presetShow: false,
@@ -217,7 +249,8 @@ export default {
       submitting: false,
       loggedIn: !!getToken(),
       quoteSeq: 0,
-      quoteTimer: null
+      quoteTimer: null,
+      quoteRefreshTimer: null
     }
   },
   computed: {
@@ -287,16 +320,28 @@ export default {
       return this.quote && has(this.quote.platform_fee_bps) ? Number(this.quote.platform_fee_bps) : platformFeeBps(this.chain)
     },
     presetSlippageBps() {
+      if (this.tradeSetting && this.tradeSetting.slippageBps > 0) return this.tradeSetting.slippageBps
       const s = Number(this.preset && this.preset.slippage)
       return s > 0 ? Math.round(s * 100) : DEFAULT_SLIPPAGE_BPS
     },
     slippageBps() {
       return this.quote && has(this.quote.slippage_bps) ? Number(this.quote.slippage_bps) : this.presetSlippageBps
     },
+    presetName() {
+      return resolveOrderPreset(this.tradeSetting)
+    },
+    quickSlots() {
+      if (this.isBuy) return oneClickBuySlots(this.paySymbol, this.tradeSetting && this.tradeSetting.slots)
+      return oneClickSellSlots(this.tradeSetting && this.tradeSetting.sellSlots)
+    },
+    isEn() {
+      return this.$i18n.locale === 'en'
+    },
     currentWallet() {
       return walletFor(this.wallets, this.chain) || ''
     },
     slippageText() {
+      if (this.tradeSetting && this.tradeSetting.autoSlippage) return this.isEn ? 'Auto' : '自动'
       return `${this.slippageBps / 100}%`
     },
     feeText() {
@@ -316,8 +361,14 @@ export default {
     estimate() {
       const q = this.quote
       if (q) {
-        const out = fromBaseUnits(q.estimated_amount_out, Number(q.token_out_decimals))
-        const min = fromBaseUnits(q.amount_out_min, Number(q.token_out_decimals))
+        const decimals = quoteOutDecimals({
+          isBuy: this.isBuy,
+          pairDecimals: this.token.decimals,
+          receiveDecimals: this.payAsset ? this.payAsset.decimals : 0,
+          quoteDecimals: Number(q.token_out_decimals)
+        })
+        const out = fromBaseUnits(q.estimated_amount_out, decimals)
+        const min = fromBaseUnits(q.amount_out_min, decimals)
         return { out: Number(out), min: Number(min), usd: Number(q.usd_amount) }
       }
       return this.localEstimate
@@ -340,11 +391,15 @@ export default {
     },
     availableRaw() {
       if (!this.balances || !this.inAsset) return null
-      const a = this.inAsset
-      const key = String(a.address || '').toLowerCase()
-      if (has(this.balances.byAddress[key])) return this.balances.byAddress[key]
-      if (a.native && has(this.balances.bySymbol[a.symbol])) return this.balances.bySymbol[a.symbol]
-      return '0'
+      return balanceOf(this.balances, this.inAsset)
+    },
+    spendableRaw() {
+      if (this.availableRaw === null) return null
+      if (!(this.isBuy && this.payAsset && (this.payAsset.native || false))) return this.availableRaw
+      const reserve = gasReserveOf(this.chain, this.presetName)
+      if (!reserve) return this.availableRaw
+      const spendable = spendableAfterGas(this.availableRaw, reserve)
+      return compareDecimal(spendable, '0') > 0 ? spendable : this.availableRaw
     },
     availableText() {
       if (this.availableRaw === null) return `-- ${this.inSymbol}`
@@ -354,7 +409,7 @@ export default {
       return `${this.chain}:${this.address}`
     },
     quoteKey() {
-      return [this.pairKey, this.isBuy, this.payAsset && this.payAsset.address, this.amount, this.presetSlippageBps].join('|')
+      return [this.pairKey, this.isBuy, this.payAsset && this.payAsset.address, this.amount, this.presetSlippageBps, this.presetName].join('|')
     }
   },
   watch: {
@@ -369,6 +424,7 @@ export default {
   },
   beforeUnmount() {
     clearTimeout(this.quoteTimer)
+    clearInterval(this.quoteRefreshTimer)
   },
   methods: {
     lt(key) {
@@ -382,9 +438,17 @@ export default {
       if (!this.natives.length) this.loadNatives()
       this.loadGas()
       this.loadAccount()
+      clearInterval(this.quoteRefreshTimer)
+      this.quoteRefreshTimer = setInterval(() => {
+        if (!this.show || this.submitting || !(this.amountNum > 0) || this.quoting) return
+        this.fetchQuote(true)
+      }, QUOTE_REFRESH_MS)
     },
-    onPresetSaved(preset) {
+    async onPresetSaved(preset) {
       this.preset = preset || readPreset()
+      forgetGasReserve(this.chain)
+      this.tradeSetting = await loadTradeSetting(this.chain, this.currentWallet)
+      this.scheduleQuote()
     },
     close() {
       this.$emit('update:show', false)
@@ -394,7 +458,11 @@ export default {
       this.amount = ''
       this.percent = null
       this.sellAll = false
+      this.slotIndex = -1
+      this.doubleOut = false
       this.quote = null
+      this.quoteAt = 0
+      this.quoteFor = ''
       this.quoteError = ''
     },
     async loadNatives() {
@@ -421,26 +489,25 @@ export default {
       if (!this.loggedIn) {
         this.wallets = []
         this.balances = null
+        this.balancesFailed = false
+        this.tradeSetting = null
         return
       }
       const chain = this.chain
       this.wallets = await loadWallets()
+      const from = walletFor(this.wallets, chain)
+      this.tradeSetting = await loadTradeSetting(chain, from)
       try {
         const res = await getBalances({ silent: true })
-        if (chain !== this.chain || !res || !res.ok || !res.data) return
-        const byAddress = {}
-        const bySymbol = {}
-        Object.values(res.data)
-          .flatMap((group) => (Array.isArray(group) ? group : [group]))
-          .filter((w) => w && w.chain === chain)
-          .flatMap((w) => w.assets || [])
-          .forEach((a) => {
-            byAddress[String(a.address || '').toLowerCase()] = a.amount
-            if (a.symbol) bySymbol[a.symbol] = a.amount
-          })
-        this.balances = { byAddress, bySymbol }
+        if (chain !== this.chain || !res || !res.ok || !res.data) {
+          this.balancesFailed = true
+          return
+        }
+        this.balances = indexBalances(res.data, chain, from)
+        this.balancesFailed = false
       } catch (e) {
         this.balances = null
+        this.balancesFailed = true
       }
     },
     setSide(buy) {
@@ -449,6 +516,8 @@ export default {
       this.amount = ''
       this.percent = null
       this.sellAll = false
+      this.slotIndex = -1
+      this.doubleOut = false
     },
     onPaySelect(_, index) {
       this.payIndex = index
@@ -460,108 +529,207 @@ export default {
       this.amount = v
       this.percent = null
       this.sellAll = false
+      this.slotIndex = -1
     },
-    applyPercent(p) {
+    applySlot(index) {
       if (!this.loggedIn) {
         showToast(this.$t('common.loginFirst'))
         return
       }
-      const bal = Number(this.availableRaw)
-      if (!(bal > 0)) {
+      this.slotIndex = index
+      const slot = this.quickSlots[index]
+      if (this.isBuy) {
+        this.sellAll = false
+        this.percent = null
+        this.amount = sanitizeAmount(String(slot || ''), this.inDecimals)
+        return
+      }
+      const base = this.availableRaw
+      if (!(compareDecimal(base || '0', '0') > 0)) {
         showToast(this.$t('trade.insufficientBalance'))
         return
       }
-      this.percent = p
-      this.sellAll = !this.isBuy && p === 100
-      this.amount = this.sellAll ? String(this.availableRaw) : plainDecimal((bal * p) / 100, this.inDecimals)
+      const pct = sellSlotPercent(slot)
+      this.percent = pct
+      this.sellAll = pct >= 100
+      this.amount = this.sellAll ? String(base) : percentOf(base, pct, this.inDecimals)
     },
     scheduleQuote() {
       clearTimeout(this.quoteTimer)
       this.quoteSeq++
       this.quote = null
+      this.quoteAt = 0
+      this.quoteFor = ''
       this.quoteError = ''
       this.quoting = false
       if (!this.show || !(this.amountNum > 0) || !this.loggedIn) return
-      this.quoteTimer = setTimeout(this.fetchQuote, QUOTE_DEBOUNCE_MS)
+      if (this.inAsset && this.outAsset && isSameTradeAsset(this.chain, this.inAsset.address, this.outAsset.address)) return
+      this.quoteTimer = setTimeout(() => this.fetchQuote(), QUOTE_DEBOUNCE_MS)
     },
-    async fetchQuote() {
-      const seq = this.quoteSeq
+    quoteIsFresh() {
+      return !!(this.quote && this.quoteFor === this.quoteKey && Date.now() - this.quoteAt <= QUOTE_TTL_MS)
+    },
+    async fetchQuote(background = false) {
+      const seq = background ? this.quoteSeq : this.quoteSeq
       const payer = walletFor(this.wallets.length ? this.wallets : await loadWallets(), this.chain)
-      if (seq !== this.quoteSeq || !payer || !this.inAsset || !this.outAsset) return
-      this.quoting = true
+      if (seq !== this.quoteSeq || !payer || !this.inAsset || !this.outAsset) return false
+      const amountIn = toBaseUnits(this.amount, this.inDecimals)
+      if (!amountIn || amountIn === '0') return false
+      const key = this.quoteKey
+      if (!background) this.quoting = true
       try {
-        const res = await getTradeQuote(
-          {
-            chain: this.chain,
-            type: this.isBuy ? ORDER_TYPE.BUY_MARKET : ORDER_TYPE.SELL_MARKET,
-            payer,
-            token_in: this.inAsset.address,
-            token_out: this.outAsset.address,
-            amount_in: toBaseUnits(this.amount, this.inDecimals),
-            slippage_bps: this.presetSlippageBps,
-            priority_fee: this.preset ? this.preset.priorityFee : 0
-          },
-          { silent: true }
-        )
-        if (seq !== this.quoteSeq) return
-        if (res && res.ok && res.data) this.quote = res.data
-        else this.quoteError = (res && res.error && res.error.message) || this.$t('trade.quoteFailed')
+        const params = {
+          chain: this.chain,
+          type: this.isBuy ? ORDER_TYPE.BUY_LIMIT : ORDER_TYPE.SELL_LIMIT,
+          payer,
+          token_in: this.inAsset.address,
+          token_out: this.outAsset.address,
+          amount_in: amountIn,
+          slippage_bps: this.presetSlippageBps,
+          priority_fee: this.tradeSetting ? this.tradeSetting.priorityFee : (this.preset ? this.preset.priorityFee : 0)
+        }
+        if (this.presetName) params.preset = this.presetName
+        const res = await getTradeQuote(params, { silent: true })
+        if (seq !== this.quoteSeq) return false
+        if (res && res.ok && res.data) {
+          this.quote = res.data
+          this.quoteAt = Date.now()
+          this.quoteFor = key
+          this.quoteError = ''
+          if (this.isBuy && res.data.gas_reserve) recordGasReserve(this.chain, res.data.gas_reserve, this.presetName)
+          return true
+        }
+        if (background && this.quote) return false
+        this.quote = null
+        this.quoteError = (res && res.error && res.error.message) || this.$t('trade.quoteFailed')
+        return false
       } catch (e) {
-        if (seq === this.quoteSeq) this.quoteError = this.$t('trade.quoteFailed')
+        if (seq === this.quoteSeq && !(background && this.quote)) {
+          this.quote = null
+          this.quoteError = this.$t('trade.quoteFailed')
+        }
+        return false
       } finally {
         if (seq === this.quoteSeq) this.quoting = false
       }
     },
     async submit() {
+      if (this.submitting) return
       if (!getToken()) {
         showToast(this.$t('common.loginFirst'))
         this.close()
-        this.$router.push({ path: '/login', query: { redirect: this.$route.fullPath } })
+        goLogin(this.$router, this.$route.fullPath)
         return
       }
-      if (!this.payAsset) return
-      if (!(this.amountNum > 0)) {
-        showToast(this.$t('trade.enterAmount'))
-        return
-      }
-      if (this.availableRaw !== null && this.amountNum > Number(this.availableRaw)) {
-        showToast(this.$t('trade.insufficientBalance'))
-        return
-      }
-      const from = walletFor(this.wallets.length ? this.wallets : await loadWallets(), this.chain)
-      if (!from) {
-        showToast(this.lt('noWallet'))
-        return
-      }
-      const e = this.estimate
+      this.submitting = true
       try {
-        await showConfirmDialog({
-          title: `${this.$t('trade.confirmOrderTitle')} · ${this.isBuy ? this.$t('trade.buy') : this.$t('trade.sell')} ${this.token.symbol}`,
-          message: [
-            `${displayAmount(this.amount)} ${this.inSymbol} → ${e ? displayAmount(e.out) : '--'} ${this.outSymbol}`,
-            `${this.$t('trade.slippage')} ${this.slippageText} · ${this.$t('trade.fee')} ${this.feeText}`
-          ].join('\n'),
-          confirmButtonText: this.$t('common.confirm'),
-          cancelButtonText: this.$t('common.cancel'),
-          confirmButtonColor: this.isBuy ? '#03C376' : '#FA5151',
-          teleport: 'body'
+        if (!this.payAsset || !this.inAsset || !this.outAsset) return
+        if (!(this.amountNum > 0) || compareDecimal(this.amount || '0', '0') <= 0) {
+          showToast(this.$t('trade.enterAmount'))
+          return
+        }
+        if (!amountMeetsMinUnit(this.amount, this.inDecimals)) {
+          showToast(this.isEn ? 'Amount is below the minimum unit' : '数量低于最小精度')
+          return
+        }
+        if (isSameTradeAsset(this.chain, this.inAsset.address, this.outAsset.address)) {
+          showToast(this.isEn ? 'Cannot trade the same asset' : '支付币与收到币不能相同')
+          return
+        }
+        if (this.balances === null || this.balancesFailed) await this.loadAccount()
+        if (this.balances === null) {
+          showToast(this.isEn ? 'Balance unavailable, please retry' : '余额暂不可用，请重试')
+          return
+        }
+        const reserve = gasReserveOf(this.chain, this.presetName)
+        const available =
+          this.isBuy && this.payAsset.native && reserve
+            ? spendableAfterGas(this.availableRaw || '0', reserve)
+            : (this.availableRaw || '0')
+        if (amountExceedsAvailable(this.amount, available, this.inDecimals)) {
+          showToast(this.$t('trade.insufficientBalance'))
+          return
+        }
+        const from = walletFor(this.wallets.length ? this.wallets : await loadWallets(), this.chain)
+        if (!from) {
+          showToast(this.lt('noWallet'))
+          return
+        }
+        if (this.quoting) {
+          showToast(this.lt('quoting'))
+          return
+        }
+        if (this.isBuy && !this.quoteIsFresh()) {
+          const ok = await this.fetchQuote()
+          if (!ok || !this.quoteIsFresh()) {
+            showToast(this.isEn ? 'Quote expired, please retry' : '报价已失效，请重试')
+            return
+          }
+        } else if (!this.isBuy && !this.quoteIsFresh()) {
+          const ok = await this.fetchQuote()
+          if (!ok || !this.quote) {
+            showToast(this.$t('trade.quoteFailed'))
+            return
+          }
+        }
+        if (this.isBuy) {
+          const blocked = buyGasBlock({
+            payIsNative: !!(this.payAsset && this.payAsset.native),
+            inputAmount: this.amount,
+            nativeBalance: nativeBalanceOf(this.balances, this.payAssets, this.chain),
+            gasReserve: reserve,
+            nativeSymbol: (this.payAssets.find((a) => a.native) || {}).symbol || ''
+          })
+          if (blocked) {
+            showToast(gasBlockMessage(blocked, this.isEn))
+            return
+          }
+        }
+        const e = this.estimate
+        try {
+          await showConfirmDialog({
+            title: `${this.$t('trade.confirmOrderTitle')} · ${this.isBuy ? this.$t('trade.buy') : this.$t('trade.sell')} ${this.token.symbol}`,
+            message: [
+              `${displayAmount(this.amount)} ${this.inSymbol} → ${e ? displayAmount(e.out) : '--'} ${this.outSymbol}`,
+              `${this.$t('trade.slippage')} ${this.slippageText} · ${this.$t('trade.fee')} ${this.feeText}`
+            ].join('\n'),
+            confirmButtonText: this.$t('common.confirm'),
+            cancelButtonText: this.$t('common.cancel'),
+            confirmButtonColor: this.isBuy ? '#03C376' : '#FA5151',
+            teleport: 'body'
+          })
+        } catch (err) {
+          return
+        }
+        const payload = {
+          chain: this.chain,
+          type: this.isBuy ? ORDER_TYPE.BUY_MARKET : ORDER_TYPE.SELL_MARKET,
+          from,
+          input_mint: this.inAsset.address,
+          output_mint: this.outAsset.address,
+          input_amount: this.amount,
+          trigger_price: String(this.token.price || '0'),
+          sell_all: this.sellAll
+        }
+        if (this.presetName) payload.preset = this.presetName
+        const slip = visibleSlippageBps(this.tradeSetting)
+        if (slip != null) payload.slippage_bps = slip
+        else if (!this.tradeSetting && this.presetSlippageBps) payload.slippage_bps = this.presetSlippageBps
+        const follow = buildFollowUpOrders({
+          isBuy: this.isBuy,
+          enabled: this.doubleOut,
+          mode: 'doubleOut',
+          rules: []
         })
-      } catch (err) {
-        return
+        if (follow) payload.follow_up_orders = follow
+        this.submitting = false
+        await this.executeOrder(payload)
+      } finally {
+        this.submitting = false
       }
-      const payload = {
-        chain: this.chain,
-        type: this.isBuy ? ORDER_TYPE.BUY_MARKET : ORDER_TYPE.SELL_MARKET,
-        from,
-        input_mint: this.inAsset.address,
-        output_mint: this.outAsset.address,
-        input_amount: this.amount,
-        trigger_price: String(this.token.price || '0'),
-        sell_all: this.sellAll
-      }
-      await this.executeOrder(payload)
     },
     async executeOrder(payload) {
+      if (this.submitting) return
       this.submitting = true
       try {
         const res = await createTradeOrder(payload, { silent: true })
@@ -575,24 +743,28 @@ export default {
           this.loadAccount()
           return
         }
-        const err = res && res.error
-        if (err && isSecurityPwdError(err)) {
-          this.pendingOrder = payload
-          this.secPwdShow = true
-          return
-        }
-        showToast((err && err.message) || this.$t('common.retry'))
+        this.onOrderError(res && res.error, payload)
       } catch (err) {
         const bodyErr = err && err.response && err.response.data && err.response.data.error
-        if (bodyErr && isSecurityPwdError(bodyErr)) {
-          this.pendingOrder = payload
-          this.secPwdShow = true
-          return
-        }
-        showToast((bodyErr && bodyErr.message) || this.$t('common.retry'))
+        if (bodyErr) this.onOrderError(bodyErr, payload)
+        else showToast(this.$t('common.retry'))
       } finally {
         this.submitting = false
       }
+    },
+    onOrderError(err, payload) {
+      recordGasFromError(this.chain, err, this.presetName)
+      const sentPassword = !!(payload && payload.security_password)
+      if (isSecurityStepUp(err) || isSecurityPasswordFailure(err)) {
+        this.pendingOrder = { ...payload }
+        delete this.pendingOrder.security_password
+        this.secPwdShow = true
+        if (sentPassword || isSecurityPasswordFailure(err)) {
+          showToast((err && (err.message || err.reason)) || (this.isEn ? 'Security password incorrect' : '安全密码错误'))
+        }
+        return
+      }
+      showToast((err && err.message) || this.$t('common.retry'))
     },
     async onSecurityPasswordConfirm(password) {
       if (!this.pendingOrder) return
@@ -778,6 +950,12 @@ export default {
     font-weight: 500;
     color: var(--text-primary);
   }
+  &__caret {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    color: var(--text-secondary);
+  }
 }
 
 .amount {
@@ -808,6 +986,26 @@ export default {
     margin-left: 12px;
     font-size: 26px;
     color: var(--text-secondary);
+  }
+}
+
+.tpsl {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  font-size: 24px;
+  color: var(--text-secondary);
+  &__box {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    border: 2px solid var(--text-tertiary);
+    box-sizing: border-box;
+    &.is-on {
+      border-color: var(--accent);
+      background: var(--accent);
+    }
   }
 }
 

@@ -1,4 +1,4 @@
-import { getWallets } from '@/api/trade'
+import { getTradeSettings, getWallets } from '@/api/trade'
 import { getToken } from '@/utils/request'
 
 export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
@@ -148,6 +148,480 @@ export function plainDecimal(n, decimals = 18) {
   return fixed.includes('.') ? fixed.replace(/\.?0+$/, '') : fixed
 }
 
+const splitDec = (value) => {
+  const raw = String(value === null || value === undefined || value === '' ? '0' : value).trim()
+  const neg = raw.startsWith('-')
+  const body = neg ? raw.slice(1) : raw
+  const [i = '0', f = ''] = body.split('.')
+  return { neg, i: i.replace(/^0+(?=\d)/, '') || '0', f: f.replace(/0+$/, '') }
+}
+
+const padFrac = (a, b) => {
+  const n = Math.max(a.length, b.length)
+  return [a.padEnd(n, '0'), b.padEnd(n, '0'), n]
+}
+
+/** Compare decimal strings: 1 if a > b, -1 if a < b, 0 if equal */
+export function compareDecimal(a, b) {
+  const left = splitDec(a)
+  const right = splitDec(b)
+  if (left.neg !== right.neg) return left.neg ? -1 : 1
+  const sign = left.neg ? -1 : 1
+  if (left.i.length !== right.i.length) return left.i.length > right.i.length ? sign : -sign
+  if (left.i !== right.i) return left.i > right.i ? sign : -sign
+  const [lf, rf] = padFrac(left.f, right.f)
+  if (lf === rf) return 0
+  return lf > rf ? sign : -sign
+}
+
+const digitsOf = (value) => String(value || '0').replace(/^0+(?=\d)/, '') || '0'
+
+const cmpDigits = (a, b) => {
+  const left = digitsOf(a)
+  const right = digitsOf(b)
+  if (left.length !== right.length) return left.length > right.length ? 1 : -1
+  if (left === right) return 0
+  return left > right ? 1 : -1
+}
+
+const addDigits = (a, b) => {
+  let carry = 0
+  let out = ''
+  const left = digitsOf(a)
+  const right = digitsOf(b)
+  const n = Math.max(left.length, right.length)
+  const aa = left.padStart(n, '0')
+  const bb = right.padStart(n, '0')
+  for (let i = n - 1; i >= 0; i--) {
+    const sum = Number(aa[i]) + Number(bb[i]) + carry
+    out = String(sum % 10) + out
+    carry = sum >= 10 ? 1 : 0
+  }
+  if (carry) out = '1' + out
+  return digitsOf(out)
+}
+
+const subDigits = (a, b) => {
+  let borrow = 0
+  let out = ''
+  const left = digitsOf(a)
+  const right = digitsOf(b).padStart(left.length, '0')
+  for (let i = left.length - 1; i >= 0; i--) {
+    let diff = Number(left[i]) - Number(right[i] || '0') - borrow
+    if (diff < 0) {
+      diff += 10
+      borrow = 1
+    } else {
+      borrow = 0
+    }
+    out = String(diff) + out
+  }
+  return digitsOf(out)
+}
+
+const mulDigits = (a, b) => {
+  const left = digitsOf(a)
+  const right = digitsOf(b)
+  if (left === '0' || right === '0') return '0'
+  const out = new Array(left.length + right.length).fill(0)
+  for (let i = left.length - 1; i >= 0; i--) {
+    for (let j = right.length - 1; j >= 0; j--) {
+      const prod = Number(left[i]) * Number(right[j]) + out[i + j + 1]
+      out[i + j + 1] = prod % 10
+      out[i + j] += Math.floor(prod / 10)
+    }
+  }
+  return digitsOf(out.join(''))
+}
+
+const divDigits = (a, b) => {
+  const divisor = digitsOf(b)
+  let rem = '0'
+  let out = ''
+  const src = digitsOf(a)
+  for (let i = 0; i < src.length; i++) {
+    rem = digitsOf(rem + src[i])
+    let q = 0
+    while (cmpDigits(rem, divisor) >= 0) {
+      rem = subDigits(rem, divisor)
+      q += 1
+    }
+    out += String(q)
+  }
+  return digitsOf(out)
+}
+
+const toScaled = (value, scale) => {
+  const { neg, i, f } = splitDec(value)
+  const frac = (f + '0'.repeat(scale)).slice(0, scale)
+  return { neg, digits: digitsOf(`${i}${frac}`) }
+}
+
+const fromScaled = (value, scale) => {
+  const neg = value.neg && value.digits !== '0'
+  let digits = value.digits
+  if (scale <= 0) return `${neg ? '-' : ''}${digits}`
+  digits = digits.padStart(scale + 1, '0')
+  const i = digits.slice(0, -scale).replace(/^0+(?=\d)/, '')
+  const f = digits.slice(-scale).replace(/0+$/, '')
+  return `${neg ? '-' : ''}${f ? `${i}.${f}` : i}`
+}
+
+const addScaled = (a, b) => {
+  if (!a.neg && !b.neg) return { neg: false, digits: addDigits(a.digits, b.digits) }
+  if (a.neg && b.neg) return { neg: true, digits: addDigits(a.digits, b.digits) }
+  const cmp = cmpDigits(a.digits, b.digits)
+  if (cmp === 0) return { neg: false, digits: '0' }
+  if (cmp > 0) return { neg: a.neg, digits: subDigits(a.digits, b.digits) }
+  return { neg: b.neg, digits: subDigits(b.digits, a.digits) }
+}
+
+export function addDecimal(a, b) {
+  const scale = Math.max(splitDec(a).f.length, splitDec(b).f.length, 0)
+  return fromScaled(addScaled(toScaled(a, scale), toScaled(b, scale)), scale)
+}
+
+export function subDecimal(a, b) {
+  const right = splitDec(b)
+  const flipped = `${right.neg ? '' : '-'}${right.i}${right.f ? `.${right.f}` : ''}`
+  return addDecimal(a, flipped === '-0' ? '0' : flipped)
+}
+
+/** amount * percent / 100, truncated toward zero to `decimals` places */
+export function percentOf(amount, percent, decimals = 18) {
+  const scale = Math.max(decimals, 0)
+  const scaled = toScaled(amount, scale + 4)
+  const pct = String(Math.max(0, Math.floor(Number(percent) || 0)))
+  const raw = divDigits(mulDigits(scaled.digits, pct), '100')
+  const cut = raw.length > 4 ? raw.slice(0, -4) || '0' : '0'
+  return fromScaled({ neg: scaled.neg, digits: digitsOf(cut) }, scale)
+}
+
+export function amountMeetsMinUnit(amount, decimals) {
+  if (compareDecimal(amount, '0') <= 0) return false
+  if (!(decimals >= 0)) return true
+  return toBaseUnits(amount, decimals) !== '0'
+}
+
+export function amountExceedsAvailable(amount, available, decimals) {
+  if (compareDecimal(amount, '0') <= 0) return false
+  const bal = available === null || available === undefined || available === '' ? '0' : available
+  if (!(decimals > 0)) return compareDecimal(amount, bal) > 0
+  return cmpDigits(toBaseUnits(amount, decimals) || '0', toBaseUnits(bal, decimals) || '0') > 0
+}
+
+/** Flutter spotLimitOrderCondition: trigger above last price uses >=, otherwise <= */
+export function limitOrderCondition(triggerPrice, lastPrice) {
+  return compareDecimal(triggerPrice, lastPrice || triggerPrice) > 0 ? 3 : 4
+}
+
+const WRAPPED_NATIVE = {
+  ethereum: ['0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2'],
+  bsc: ['0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c'],
+  base: ['0x4200000000000000000000000000000000000006'],
+  robinhood: ['0x0bd7d308f8e1639fab988df18a8011f41eacad73'],
+  polygon: ['0x0d500b1d8e8ef31e21c99d1db9a6444d3adf1270', '0x0000000000000000000000000000000000001010'],
+  arbitrum: ['0x82af49447d8a07e3bd95bd0d56f35241523fbab1'],
+  anubis: ['0x83fd06f0846d9d90b3016bf670efe2e0b11cde14']
+}
+
+export function indexBalances(data, chain, walletAddress) {
+  const byAddress = {}
+  const bySymbol = {}
+  const c = String(chain || '').toLowerCase()
+  const want = String(walletAddress || '').toLowerCase()
+  const rows = Object.values(data || {})
+    .flatMap((group) => (Array.isArray(group) ? group : [group]))
+    .filter((w) => w && String(w.chain || '').toLowerCase() === c)
+  const matched = want ? rows.filter((w) => String(w.address || '').toLowerCase() === want) : rows
+  const source = matched.length || rows.length !== 1 ? matched : rows
+  source
+    .flatMap((w) => w.assets || [])
+    .forEach((a) => {
+      const addr = String(a.address || '').toLowerCase()
+      if (addr) byAddress[addr] = a.amount || '0'
+      if (a.symbol) bySymbol[String(a.symbol).toUpperCase()] = a.amount || '0'
+    })
+  return { byAddress, bySymbol }
+}
+
+export function balanceOf(balances, asset) {
+  if (!balances || !asset) return null
+  const key = String(asset.address || '').toLowerCase()
+  if (key && balances.byAddress[key] !== undefined && balances.byAddress[key] !== null && balances.byAddress[key] !== '') {
+    return balances.byAddress[key]
+  }
+  if (asset.wrapped) {
+    const wrapped = String(asset.wrapped).toLowerCase()
+    if (balances.byAddress[wrapped] !== undefined && balances.byAddress[wrapped] !== null && balances.byAddress[wrapped] !== '') {
+      return balances.byAddress[wrapped]
+    }
+  }
+  if (asset.native && asset.symbol) {
+    const sym = String(asset.symbol).toUpperCase()
+    if (balances.bySymbol[sym] !== undefined && balances.bySymbol[sym] !== null && balances.bySymbol[sym] !== '') {
+      return balances.bySymbol[sym]
+    }
+  }
+  if (asset.native && String(asset.symbol || '').toUpperCase() === 'DAI') {
+    const dai = balances.byAddress['0x83fd06f0846d9d90b3016bf670efe2e0b11cde14']
+    if (dai !== undefined && dai !== null && dai !== '') return dai
+  }
+  return '0'
+}
+
+export function nativeBalanceOf(balances, payAssets, chain) {
+  const native = (payAssets || []).find((a) => a.native)
+  if (native) return balanceOf(balances, native) || '0'
+  if (String(chain || '').toLowerCase() === 'anubis' && balances) {
+    return balances.byAddress['0x83fd06f0846d9d90b3016bf670efe2e0b11cde14'] || balances.bySymbol.DAI || '0'
+  }
+  return '0'
+}
+
+export function recordGasFromError(chain, err, preset) {
+  const reason = String((err && err.reason) || '')
+  if (reason !== 'trade.insufficient_balance' && reason !== 'trade.insufficient_gas') return
+  const meta = (err && (err.metadata || err.meta)) || {}
+  recordGasReserve(chain, meta.gas_reserve, preset)
+}
+
+export function snapshotSetting(item) {
+  if (!item) return null
+  return {
+    id: item.id || '',
+    name: item.name || '',
+    slippageBps: Number(item.slippage_bps) > 0 ? Number(item.slippage_bps) : 0,
+    autoSlippage: item.auto_slippage_bps === true || item.auto_slippage_bps === 1,
+    mev: Boolean(item.mev),
+    priorityFee: [0, 1, 2].includes(Number(item.priority_fee)) ? Number(item.priority_fee) : 0,
+    slots: Array.isArray(item.slots) ? item.slots.map((s) => String(s)) : [],
+    tradeType: item.trade_type
+  }
+}
+
+export async function loadTradeSetting(chain, address) {
+  if (!getToken() || !address) return null
+  try {
+    const res = await getTradeSettings({ address, offset: 0, limit: 20 }, { silent: true })
+    const list = (res && res.ok && res.data && res.data.list) || []
+    const c = String(chain || '').toLowerCase()
+    const same = list.filter((it) => it && String(it.chain || '').toLowerCase() === c)
+    const owned = same.filter((it) => String(it.address || '').toLowerCase() === String(address).toLowerCase())
+    const pool = owned.length ? owned : same
+    const isSell = (it) => Number(it.trade_type) === 3 || Number(it.trade_type) === 1 || String(it.trade_type || '').includes('SELL')
+    const item = pool.find((it) => !isSell(it)) || pool[0] || null
+    const sell = pool.find((it) => isSell(it))
+    const snap = snapshotSetting(item)
+    if (snap) snap.sellSlots = sell && Array.isArray(sell.slots) ? sell.slots.map((s) => String(s)) : []
+    return snap
+  } catch (e) {
+    return null
+  }
+}
+
+export function resolveOrderPreset(setting) {
+  return orderPresetName(setting && setting.name) || ''
+}
+
+export function visibleSlippageBps(setting) {
+  if (!setting || setting.autoSlippage) return null
+  return setting.slippageBps > 0 ? setting.slippageBps : null
+}
+
+const STABLE_SLOT_KEY = 'exchangeUsdtBuySlots'
+
+export function oneClickBuySlots(paySymbol, nativeSlots) {
+  const upper = String(paySymbol || '').toUpperCase()
+  if (upper === 'USDT' || upper === 'USDC' || upper === 'USD1' || upper === 'USDG') {
+    try {
+      const cached = JSON.parse(localStorage.getItem(STABLE_SLOT_KEY) || 'null')
+      if (Array.isArray(cached) && cached.some((s) => String(s).trim())) {
+        return cached.map((s) => String(s).trim()).filter(Boolean)
+      }
+    } catch (e) {
+      // use defaults
+    }
+    return ['50', '200', '500', '1000']
+  }
+  const native = (nativeSlots || []).map((s) => String(s).trim()).filter(Boolean)
+  return native.length ? native : ['0.1', '0.2', '0.5', '1']
+}
+
+export function oneClickSellSlots(raw) {
+  const source = !raw || !raw.length ? ['25', '50', '70', '100'] : raw
+  return source.map((slot) => {
+    const text = String(slot || '').trim()
+    if (!text) return text
+    return text.endsWith('%') ? text : `${text}%`
+  })
+}
+
+export function sellSlotPercent(label) {
+  const n = Number(String(label || '').replace('%', '').trim())
+  return n > 0 ? n : 0
+}
+
+export function gasBlockMessage(blocked, isEn) {
+  if (!blocked) return ''
+  if (blocked.payIsNative) {
+    return isEn
+      ? `Insufficient ${blocked.nativeSymbol}: need ${blocked.shortfall} more to cover gas reserve ${blocked.gasReserve}. Max buy ${blocked.maxAmount} ${blocked.nativeSymbol}`
+      : `${blocked.nativeSymbol} 不足：还需 ${blocked.shortfall} 以覆盖网络费预留 ${blocked.gasReserve}，最多可买 ${blocked.maxAmount} ${blocked.nativeSymbol}`
+  }
+  return isEn
+    ? `${blocked.nativeSymbol} is not enough for network fee ${blocked.gasReserve}. Shortfall ${blocked.shortfall}`
+    : `${blocked.nativeSymbol} 不足以支付网络费 ${blocked.gasReserve}，还差 ${blocked.shortfall}`
+}
+
+export function isNativeTradeAsset(chain, address) {
+  const c = String(chain || '').toLowerCase()
+  const value = String(address || '').trim().toLowerCase()
+  if (!value) return false
+  if (/^0x0{40}$/.test(value) || value === '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee') return true
+  if (value === WSOL_MINT.toLowerCase()) return true
+  return (WRAPPED_NATIVE[c] || []).includes(value)
+}
+
+export function isSameTradeAsset(chain, a, b) {
+  const left = String(a || '').trim().toLowerCase()
+  const right = String(b || '').trim().toLowerCase()
+  if (!left || !right) return false
+  if (left === right) return true
+  return isNativeTradeAsset(chain, a) && isNativeTradeAsset(chain, b)
+}
+
+export function orderPresetName(raw) {
+  const name = String(raw || '').trim()
+  if (!name) return ''
+  if (['P1', 'P2', 'P3'].includes(name)) return name
+  const match = /^(?:preset|p)[-_\s]?([1-3])$/i.exec(name)
+  return match ? `P${match[1]}` : ''
+}
+
+const GAS_TTL_MS = 60000
+const gasReserves = {}
+
+export function recordGasReserve(chain, reserve, preset) {
+  const value = String(reserve || '').trim()
+  if (!value || compareDecimal(value, '0') <= 0) return
+  const key = `${String(chain || '').toLowerCase()}|${String(preset || '').trim().toUpperCase()}`
+  gasReserves[key] = { value, at: Date.now() }
+}
+
+export function gasReserveOf(chain, preset) {
+  const key = `${String(chain || '').toLowerCase()}|${String(preset || '').trim().toUpperCase()}`
+  const hit = gasReserves[key]
+  if (!hit || Date.now() - hit.at >= GAS_TTL_MS) return null
+  return hit.value
+}
+
+export function forgetGasReserve(chain) {
+  const prefix = `${String(chain || '').toLowerCase()}|`
+  Object.keys(gasReserves).forEach((key) => {
+    if (key.startsWith(prefix)) delete gasReserves[key]
+  })
+}
+
+export function spendableAfterGas(balance, reserve) {
+  const left = subDecimal(balance || '0', reserve || '0')
+  return compareDecimal(left, '0') > 0 ? left : '0'
+}
+
+/** Returns a block reason, or null when gas is sufficient / reserve unknown */
+export function buyGasBlock({ payIsNative, inputAmount, nativeBalance, gasReserve, nativeSymbol }) {
+  const reserve = String(gasReserve || '').trim()
+  if (!reserve || compareDecimal(reserve, '0') <= 0) return null
+  const balance = nativeBalance || '0'
+  if (payIsNative) {
+    const need = addDecimal(inputAmount || '0', reserve)
+    if (compareDecimal(balance, need) >= 0) return null
+    return {
+      payIsNative: true,
+      gasReserve: reserve,
+      shortfall: subDecimal(need, balance),
+      maxAmount: spendableAfterGas(balance, reserve),
+      nativeSymbol
+    }
+  }
+  if (compareDecimal(balance, reserve) >= 0) return null
+  return {
+    payIsNative: false,
+    gasReserve: reserve,
+    shortfall: subDecimal(reserve, balance),
+    maxAmount: '0',
+    nativeSymbol
+  }
+}
+
+export function isSecurityStepUp(err) {
+  const reason = String((err && (err.reason || err.code)) || '').toLowerCase()
+  return (
+    reason === 'account.security_password_required' ||
+    reason === 'account.biometric_ticket' ||
+    reason.includes('security_password_required') ||
+    reason.includes('biometric_ticket')
+  )
+}
+
+export function isSecurityPasswordFailure(err) {
+  const reason = String((err && (err.reason || err.code)) || '').toLowerCase()
+  return reason.includes('security_password') && !reason.includes('required')
+}
+
+export function quoteOutDecimals({ isBuy, pairDecimals, receiveDecimals, quoteDecimals }) {
+  if (isBuy) return pairDecimals > 0 ? pairDecimals : quoteDecimals > 0 ? quoteDecimals : 18
+  if (receiveDecimals > 0) return receiveDecimals
+  if (quoteDecimals > 0) return quoteDecimals
+  return 18
+}
+
+export function buildFollowUpOrders({ isBuy, enabled, mode, rules }) {
+  if (!isBuy || !enabled) return null
+  if (mode === 'doubleOut') {
+    return [{ price_multiplier: '2', sell_percent: '0.5', condition: 3, sell_all: false }]
+  }
+  if (mode !== 'custom') return null
+  const list = Array.isArray(rules) ? rules : []
+  const seen = { tp: new Set(), sl: new Set() }
+  const out = []
+  list.forEach((rule) => {
+    const trigger = Number(rule.trigger)
+    const sell = Number(rule.sell)
+    if (!(trigger > 0) || !(sell > 0)) return
+    const kind = rule.kind === 'sl' ? 'sl' : 'tp'
+    if (seen[kind].has(trigger)) return
+    seen[kind].add(trigger)
+    const multiplier = kind === 'tp' ? 1 + trigger / 100 : Math.max(0.01, 1 - trigger / 100)
+    out.push({
+      price_multiplier: String(Number(multiplier.toFixed(4))),
+      sell_percent: String(sell / 100),
+      condition: kind === 'tp' ? 3 : 4,
+      sell_all: sell >= 100
+    })
+  })
+  return out.length ? out : null
+}
+
+export function tpslRulesIssue(rules) {
+  const list = Array.isArray(rules) ? rules : []
+  if (!list.length) return 'incomplete'
+  const seen = { tp: new Set(), sl: new Set() }
+  const sums = { tp: 0, sl: 0 }
+  for (const rule of list) {
+    const trigger = Number(rule.trigger)
+    const sell = Number(rule.sell)
+    if (!(trigger > 0) || !(sell > 0)) return 'incomplete'
+    const kind = rule.kind === 'sl' ? 'sl' : 'tp'
+    if (seen[kind].has(trigger)) return kind === 'tp' ? 'duplicateTakeProfit' : 'duplicateStopLoss'
+    seen[kind].add(trigger)
+    sums[kind] += sell
+  }
+  if (sums.tp > 100) return 'takeProfitSellOver100'
+  if (sums.sl > 100) return 'stopLossSellOver100'
+  return ''
+}
+
 /* ---------- wallets (logged-in) ---------- */
 
 let walletsPromise = null
@@ -172,9 +646,9 @@ export function loadWallets() {
 /** Wallet address for a chain; EVM chains share one address so fall back to any EVM wallet */
 export function walletFor(wallets, chain) {
   const c = String(chain || '').toLowerCase()
-  const exact = wallets.find((w) => w.chain === c)
+  const exact = wallets.find((w) => String(w.chain || '').toLowerCase() === c)
   if (exact) return exact.address
   if (c === 'solana') return ''
-  const evm = wallets.find((w) => w.chain !== 'solana' && /^0x/i.test(w.address || ''))
+  const evm = wallets.find((w) => String(w.chain || '').toLowerCase() !== 'solana' && /^0x/i.test(w.address || ''))
   return evm ? evm.address : ''
 }

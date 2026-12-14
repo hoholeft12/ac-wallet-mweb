@@ -120,6 +120,7 @@ export default {
       priorityFee: 0,
       settingId: '',
       settingName: 'P1',
+      settingSlots: ['0.1', '0.2', '0.5', '1'],
       saving: false
     }
   },
@@ -171,6 +172,7 @@ export default {
         if (item) {
           this.settingId = item.id || ''
           this.settingName = item.name || 'P1'
+          if (Array.isArray(item.slots) && item.slots.length) this.settingSlots = item.slots.map((s) => String(s))
           const s = Number(item.slippage_bps) > 0 ? Number(item.slippage_bps) / 100 : this.slippage
           const pf = Number(item.priority_fee)
           this.applyValues({
@@ -211,7 +213,7 @@ export default {
             auto_slippage_bps: false,
             mev: payload.mev,
             priority_fee: payload.priorityFee,
-            slots: ['0.1', '0.2', '0.5', '1']
+            slots: this.settingSlots && this.settingSlots.length ? this.settingSlots : ['0.1', '0.2', '0.5', '1']
           }
           if (this.settingId) {
             await patchTradeSetting(this.settingId, body, { silent: true })
@@ -234,7 +236,13 @@ export default {
       }
 
       showToast(this.$t('trade.presetSaved'))
-      this.$emit('saved', payload)
+      this.$emit('saved', {
+        ...payload,
+        slippage_bps: Math.round(payload.slippage * 100),
+        name: this.settingName || 'P1',
+        autoSlippage: false,
+        slots: this.settingSlots
+      })
       this.close()
     }
   }

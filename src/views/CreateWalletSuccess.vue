@@ -43,6 +43,7 @@
 import { showConfirmDialog, showToast } from 'vant'
 import { copyText } from '@/utils/clipboard'
 import { clearPendingMnemonic, clearPendingMnemonicOnLeave, readPendingWalletMeta } from '@/utils/mnemonicStore'
+import { takeLoginRedirect } from '@/utils/loginRedirect'
 
 export default {
   name: 'CreateWalletSuccess',
@@ -87,7 +88,7 @@ export default {
           confirmButtonColor: '#fa5151'
         })
         clearPendingMnemonic()
-        this.$router.replace('/assets')
+        this.$router.replace(takeLoginRedirect('/assets'))
       } catch (e) {
         // cancel → go backup
         this.goBackup()

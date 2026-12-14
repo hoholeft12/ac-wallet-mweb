@@ -70,7 +70,7 @@
               inputmode="email"
               autocomplete="username"
               :placeholder="$t('auth.emailPlaceholder')"
-              :disabled="!!busy"
+              :disabled="!!busy || emailStep === 1"
               @input="onEmailInput"
             />
           </label>
@@ -113,6 +113,9 @@
             <van-loading v-if="busy === 'email'" size="20" color="#fff" />
             <template v-else>{{ emailStep === 0 ? $t('auth.nextStep') : $t('auth.loginBtn') }}</template>
           </button>
+          <p class="page-login__switch">
+            {{ $t('auth.noAccountPrefix') }}<button class="page-login__legal-link" type="button" @click="enterRegister">{{ $t('auth.goRegister') }}</button>
+          </p>
         </form>
       </section>
     </template>
@@ -120,7 +123,7 @@
     <!-- Step 2b · Email Register -->
     <template v-else-if="step === 'register'">
       <header class="page-login__bar">
-        <button class="page-login__icon-btn" type="button" :aria-label="$t('common.back')" @click="step = 'email'">
+        <button class="page-login__icon-btn" type="button" :aria-label="$t('common.back')" @click="goLoginFromRegister">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M15 18l-6-6 6-6" />
           </svg>
@@ -129,9 +132,9 @@
 
       <section class="page-login__body">
         <h1 class="page-login__title">{{ $t('auth.emailRegisterTitle') }}</h1>
-        <p class="page-login__desc">{{ tr('auth.emailLoginSubtitle') }}</p>
+        <p class="page-login__desc">{{ $t('auth.emailRegisterSubtitle') }}</p>
 
-        <form class="page-login__form" @submit.prevent="onRegisterSubmit">
+        <form class="page-login__form" @submit.prevent="onRegisterNext">
           <label class="page-login__field">
             <input
               v-model.trim="email"
@@ -145,28 +148,108 @@
 
           <label class="page-login__field">
             <input
-              v-model.trim="regCode"
+              v-model.trim="inviteCode"
+              type="text"
+              maxlength="20"
+              :placeholder="$t('auth.inviteCodePlaceholder')"
+              :aria-label="$t('auth.inviteCodeOptional')"
+              :disabled="!!busy"
+            />
+          </label>
+
+          <p class="page-login__legal page-login__legal--inline">
+            {{ $t('auth.legalPrefix') }}<button class="page-login__legal-link" type="button" @click="openLegal('terms')">{{ $t('auth.userAgreement') }}</button>{{ $t('auth.legalAnd') }}<button class="page-login__legal-link" type="button" @click="openLegal('privacy')">{{ $t('auth.privacyPolicy') }}</button>
+          </p>
+
+          <button class="page-login__pill page-login__pill--primary page-login__submit" type="submit" :disabled="!!busy || !emailValid">
+            <van-loading v-if="busy === 'register'" size="20" color="#fff" />
+            <template v-else>{{ $t('auth.nextStep') }}</template>
+          </button>
+          <p class="page-login__switch">
+            {{ $t('auth.haveAccountPrefix') }}<button class="page-login__legal-link" type="button" @click="goLoginFromRegister">{{ $t('auth.goLogin') }}</button>
+          </p>
+        </form>
+      </section>
+    </template>
+
+    <!-- Step 2b-2 · Register email code -->
+    <template v-else-if="step === 'registerCode'">
+      <header class="page-login__bar">
+        <button class="page-login__icon-btn" type="button" :aria-label="$t('common.back')" @click="step = 'register'">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+        </button>
+      </header>
+
+      <section class="page-login__body">
+        <h1 class="page-login__title">{{ $t('auth.verifyCodeTitle') }}</h1>
+        <p class="page-login__desc">{{ $t('auth.twoFactorDescEmail') }}</p>
+        <p class="page-login__email-tag">{{ maskedEmail }}</p>
+
+        <form class="page-login__form" @submit.prevent="onRegisterCodeComplete">
+          <label class="page-login__otp" :class="{ 'is-focus': otpFocus }">
+            <span
+              v-for="i in 6"
+              :key="i"
+              class="page-login__otp-cell"
+              :class="{ 'is-active': otpFocus && regCode.length === i - 1, 'is-filled': regCode.length >= i }"
+            >{{ regCode[i - 1] || '' }}</span>
+            <input
+              ref="regOtp"
+              :value="regCode"
+              class="page-login__otp-input"
               type="text"
               inputmode="numeric"
               maxlength="6"
               autocomplete="one-time-code"
-              :placeholder="$t('auth.verifyCodePlaceholder')"
-              :disabled="!!busy"
+              :aria-label="$t('auth.otpPlaceholder')"
+              :disabled="busy === 'register'"
+              @input="onRegisterCodeInput"
+              @focus="otpFocus = true"
+              @blur="otpFocus = false"
             />
-            <button
-              class="page-login__code-btn"
-              type="button"
-              :disabled="cooldown > 0 || sending || !emailValid"
-              @click="sendCodeFor('register')"
-            >{{ cooldown > 0 ? `${cooldown}s` : $t('auth.sendCode') }}</button>
           </label>
 
+          <div class="page-login__otp-meta">
+            <span />
+            <button
+              class="page-login__link"
+              type="button"
+              :disabled="cooldown > 0 || sending"
+              @click="resendRegisterCode"
+            >{{ cooldown > 0 ? `${$t('auth.resendCode')} (${cooldown}s)` : $t('auth.resendCode') }}</button>
+          </div>
+
+          <button class="page-login__pill page-login__pill--primary page-login__submit" type="submit" :disabled="busy === 'register' || regCode.length !== 6">
+            <van-loading v-if="busy === 'register'" size="20" color="#fff" />
+            <template v-else>{{ $t('auth.nextStep') }}</template>
+          </button>
+        </form>
+      </section>
+    </template>
+
+    <!-- Step 2b-3 · Register password -->
+    <template v-else-if="step === 'registerPassword'">
+      <header class="page-login__bar">
+        <button class="page-login__icon-btn" type="button" :aria-label="$t('common.back')" @click="step = 'registerCode'">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+        </button>
+      </header>
+
+      <section class="page-login__body">
+        <h1 class="page-login__title">{{ $t('auth.emailRegisterTitle') }}</h1>
+        <p class="page-login__desc">{{ $t('auth.emailRegisterSubtitle') }}</p>
+
+        <form class="page-login__form" @submit.prevent="onRegisterSubmit">
           <label class="page-login__field">
             <input
               v-model="regPassword"
               :type="showRegPassword ? 'text' : 'password'"
               autocomplete="new-password"
-              :placeholder="$t('auth.passwordPlaceholder')"
+              :placeholder="$t('auth.newPasswordPlaceholder')"
               :disabled="!!busy"
             />
             <svg
@@ -348,7 +431,7 @@
               class="page-login__link"
               type="button"
               :disabled="cooldown > 0 || sending"
-              @click="sendCode"
+              @click="sendCode(true)"
             >{{ cooldown > 0 ? `${$t('auth.resendCode')} (${cooldown}s)` : $t('auth.resendCode') }}</button>
           </div>
 
@@ -388,7 +471,7 @@
 
     <van-action-sheet
       v-model:show="showWalletSheet"
-      :actions="walletActions"
+      :actions="walletSheetActions"
       :cancel-text="$t('common.cancel')"
       close-on-click-action
       @select="onSelectWalletMethod"
@@ -400,8 +483,17 @@
 import { ActionSheet, Popup, showToast } from 'vant'
 import request, { setToken } from '@/utils/request'
 import { resetHomePopupSessions } from '@/utils/homePopups'
-import { connectInjectedWallet, connectWalletConnect, hasInjectedWallet, utf8ToHex } from '@/utils/walletConnect'
 import {
+  connectAstraCoreWallet,
+  connectInjectedWallet,
+  connectWalletConnect,
+  hasLocalAstraCoreWallet,
+  hasOtherInjectedWallet,
+  utf8ToHex,
+  watchAstraCoreProviders
+} from '@/utils/walletConnect'
+import {
+  checkVerifyCode,
   errorMessage,
   forgetPassword as resetPasswordApi,
   isTwoFactorRequired,
@@ -410,6 +502,9 @@ import {
   registerEmail,
   sendVerifyCode
 } from '@/api/auth'
+import { isCaptchaCancelled, verifyCaptcha } from '@/utils/captcha'
+import { saveLoginRedirect, takeLoginRedirect } from '@/utils/loginRedirect'
+import { getToken } from '@/utils/request'
 import brandMark from '@/assets/images/auth/brand_mark.svg'
 import heroImg from '@/assets/images/auth/welcome_hero_dark.png'
 
@@ -495,7 +590,7 @@ export default {
     return {
       brandMark,
       heroImg,
-      step: 'welcome', // welcome | email | register | forgot | twofa
+      step: 'welcome', // welcome | email | register | registerCode | registerPassword | forgot | twofa
       emailStep: 0, // 0 = email only, 1 = password revealed (after /user/login/exists)
       email: '',
       password: '',
@@ -504,6 +599,9 @@ export default {
       regPassword: '',
       regConfirmPassword: '',
       showRegPassword: false,
+      inviteCode: '',
+      registerChallenge: '',
+      forgotChallenge: '',
       forgotCode: '',
       forgotPassword: '',
       forgotConfirmPassword: '',
@@ -519,7 +617,8 @@ export default {
       showLang: false,
       showLegal: false,
       legalType: 'terms',
-      showWalletSheet: false
+      showWalletSheet: false,
+      walletSheetActions: []
     }
   },
   computed: {
@@ -538,12 +637,6 @@ export default {
     },
     legalTitle() {
       return this.legalType === 'privacy' ? this.$t('auth.privacyPolicy') : this.$t('auth.userAgreement')
-    },
-    walletActions() {
-      return [
-        { name: this.tr('auth.browserWallet'), value: 'injected' },
-        { name: this.tr('auth.walletConnect'), value: 'walletconnect' }
-      ]
     },
     legalParagraphs() {
       const doc = LEGAL_DOCS[this.legalType] || LEGAL_DOCS.terms
@@ -565,6 +658,18 @@ export default {
         { name: this.$t('common.zhLabel'), value: 'zh', color: cur === 'zh' ? 'var(--accent)' : '' },
         { name: this.$t('common.enLabel'), value: 'en', color: cur === 'en' ? 'var(--accent)' : '' }
       ]
+    }
+  },
+  created() {
+    watchAstraCoreProviders()
+    const redirect = this.$route.query.redirect
+    if (typeof redirect === 'string') saveLoginRedirect(redirect)
+    if (getToken()) {
+      const redirect = this.$route.query.redirect
+      const stored = takeLoginRedirect('')
+      const target =
+        (typeof redirect === 'string' && redirect.startsWith('/') && redirect) || stored || '/assets'
+      this.$router.replace(target)
     }
   },
   beforeUnmount() {
@@ -595,7 +700,10 @@ export default {
       resetHomePopupSessions()
       showToast(message || this.$t('auth.loginSuccess'))
       const redirect = this.$route.query.redirect
-      this.$router.replace(typeof redirect === 'string' && redirect.startsWith('/') ? redirect : '/assets')
+      const stored = takeLoginRedirect('')
+      const target =
+        (typeof redirect === 'string' && redirect.startsWith('/') && redirect) || stored || '/assets'
+      this.$router.replace(target)
     },
 
     // ---- Step 1 · welcome CTAs ----
@@ -611,9 +719,22 @@ export default {
       this.$router.push('/create-wallet')
     },
 
+    buildWalletActions() {
+      const actions = []
+      if (hasLocalAstraCoreWallet()) {
+        actions.push({ name: 'AstraCore Wallet', value: 'astracore' })
+      }
+      if (hasOtherInjectedWallet()) {
+        actions.push({ name: this.tr('auth.browserWallet'), value: 'injected' })
+      }
+      actions.push({ name: this.tr('auth.walletConnect'), value: 'walletconnect' })
+      return actions
+    },
+
     onConnectWallet() {
       if (this.busy) return
-      if (hasInjectedWallet()) {
+      if (hasLocalAstraCoreWallet() || hasOtherInjectedWallet()) {
+        this.walletSheetActions = this.buildWalletActions()
         this.showWalletSheet = true
       } else {
         this.runWalletConnectFlow('walletconnect')
@@ -630,7 +751,9 @@ export default {
       this.busy = 'wallet'
       let session = null
       try {
-        session = mode === 'injected' ? await connectInjectedWallet() : await connectWalletConnect()
+        if (mode === 'astracore') session = await connectAstraCoreWallet()
+        else if (mode === 'injected') session = await connectInjectedWallet()
+        else session = await connectWalletConnect()
         const { provider, address, chain, productName } = session
 
         const nonce = await request({ url: '/user/wallet/nonce', method: 'POST', data: { chain, address }, silent: true })
@@ -641,6 +764,7 @@ export default {
 
         // message must be submitted verbatim; only the signing payload is hex-encoded
         const signature = await provider.request({ method: 'personal_sign', params: [utf8ToHex(message), address] })
+        // Wallet login skips slider captcha, matching the current Flutter flow.
         const data = { chain, address, message, signature, wallet_name: DEFAULT_WALLET_NAME }
         if (productName) data.external_wallet = productName
         const res = await request({ url: '/user/register/wallet', method: 'POST', data, silent: true })
@@ -681,37 +805,166 @@ export default {
       return this.submitLogin()
     },
 
+    captchaLanguage() {
+      return this.$i18n.locale === 'en' ? 'eng' : 'zho'
+    },
+
+    async runCaptcha() {
+      return verifyCaptcha({ language: this.captchaLanguage() })
+    },
+
+    handleCaptchaError(err) {
+      if (isCaptchaCancelled(err)) {
+        showToast(this.$t('auth.userCancelled'))
+        return
+      }
+      showToast(this.$t('auth.captchaFailed'))
+    },
+
+    accountMissingMessage(source, fallback) {
+      const err =
+        (source && source.error) ||
+        (source && source.response && source.response.data && source.response.data.error) ||
+        null
+      const reason = (err && err.reason) || ''
+      if (reason === 'account.not_exists' || reason === 'account_not_exists') {
+        return this.$t('auth.accountNotFound')
+      }
+      return (err && err.message) || fallback
+    },
+
     async probeEmail() {
       this.busy = 'email'
       try {
         const res = await loginExists({ method: 'password', credential: this.email.toLowerCase() }, { silent: true })
         if (res && res.ok === false) {
-          if (res.error && res.error.reason === 'account.not_exists') {
-            this.enterRegister()
-            return
-          }
-          return showToast((res.error && res.error.message) || this.tr('auth.loginFailed'))
+          return showToast(this.accountMissingMessage(res, this.tr('auth.loginFailed')))
+        }
+        try {
+          await this.runCaptcha()
+        } catch (captchaErr) {
+          this.handleCaptchaError(captchaErr)
+          return
         }
         this.emailStep = 1
         this.$nextTick(() => this.$refs.password && this.$refs.password.focus())
       } catch (err) {
-        const reason = err && err.response && err.response.data && err.response.data.error && err.response.data.error.reason
-        if (reason === 'account.not_exists') {
-          this.enterRegister()
-          return
-        }
-        showToast(errorMessage(err, this.tr('auth.loginFailed')))
+        showToast(this.accountMissingMessage(err, this.tr('auth.loginFailed')))
       } finally {
         this.busy = ''
       }
     },
 
     enterRegister() {
+      this.email = ''
+      this.inviteCode = ''
       this.regCode = ''
       this.regPassword = ''
       this.regConfirmPassword = ''
       this.showRegPassword = false
+      this.registerChallenge = ''
       this.step = 'register'
+    },
+
+    goLoginFromRegister() {
+      this.email = String(this.email || '').trim()
+      this.emailStep = 0
+      this.password = ''
+      this.step = 'email'
+    },
+
+    async ensureEmailAvailable() {
+      try {
+        const res = await loginExists({ method: 'password', credential: this.email.toLowerCase() }, { silent: true })
+        if (res && res.ok === false) {
+          if (res.error && res.error.reason === 'account.not_exists') return true
+          showToast((res.error && res.error.message) || this.tr('auth.loginFailed'))
+          return false
+        }
+        showToast(this.$t('auth.accountExists'))
+        return false
+      } catch (err) {
+        const reason = err && err.response && err.response.data && err.response.data.error && err.response.data.error.reason
+        if (reason === 'account.not_exists') return true
+        showToast(errorMessage(err, this.tr('auth.loginFailed')))
+        return false
+      }
+    },
+
+    async onRegisterNext() {
+      if (this.busy || !this.emailValid) return
+      this.busy = 'register'
+      try {
+        const available = await this.ensureEmailAvailable()
+        if (!available) return
+        try {
+          this.registerChallenge = await this.runCaptcha()
+        } catch (captchaErr) {
+          this.handleCaptchaError(captchaErr)
+          return
+        }
+        const res = await sendVerifyCode(this.email.toLowerCase(), 'register', { silent: true })
+        if (res && res.ok === false) return showToast((res.error && res.error.message) || this.tr('auth.sendFailed'))
+        showToast(this.tr('auth.codeSent'))
+        this.regCode = ''
+        this.startCooldown()
+        this.step = 'registerCode'
+        this.$nextTick(() => this.$refs.regOtp && this.$refs.regOtp.focus())
+      } catch (err) {
+        showToast(errorMessage(err, this.tr('auth.sendFailed')))
+      } finally {
+        this.busy = ''
+      }
+    },
+
+    onRegisterCodeInput(e) {
+      const digits = String(e.target.value || '').replace(/\D/g, '').slice(0, 6)
+      e.target.value = digits
+      this.regCode = digits
+      if (digits.length === 6) this.onRegisterCodeComplete()
+    },
+
+    async onRegisterCodeComplete() {
+      if (this.busy || this.regCode.length !== 6) return
+      this.busy = 'register'
+      try {
+        const res = await checkVerifyCode(
+          { email: this.email.toLowerCase(), source: 'register', verify_code: this.regCode },
+          { silent: true }
+        )
+        if (res && res.ok === false) {
+          this.regCode = ''
+          return showToast((res.error && res.error.message) || this.tr('auth.loginFailed'))
+        }
+        this.step = 'registerPassword'
+      } catch (err) {
+        this.regCode = ''
+        showToast(errorMessage(err, this.tr('auth.loginFailed')))
+      } finally {
+        this.busy = ''
+      }
+    },
+
+    async resendRegisterCode() {
+      if (this.cooldown > 0 || this.sending || !this.emailValid) return
+      this.sending = true
+      try {
+        try {
+          this.registerChallenge = await this.runCaptcha()
+        } catch (captchaErr) {
+          this.handleCaptchaError(captchaErr)
+          return
+        }
+        const res = await sendVerifyCode(this.email.toLowerCase(), 'register', { silent: true })
+        if (res && res.ok === false) return showToast((res.error && res.error.message) || this.tr('auth.sendFailed'))
+        showToast(this.tr('auth.codeSent'))
+        this.regCode = ''
+        this.startCooldown()
+      } catch (err) {
+        showToast(errorMessage(err, this.tr('auth.sendFailed')))
+      } finally {
+        this.sending = false
+      }
     },
 
     enterForgot() {
@@ -726,6 +979,14 @@ export default {
       if (this.cooldown > 0 || this.sending || !this.emailValid) return
       this.sending = true
       try {
+        if (source === 'forget_password') {
+          try {
+            this.forgotChallenge = await this.runCaptcha()
+          } catch (captchaErr) {
+            this.handleCaptchaError(captchaErr)
+            return
+          }
+        }
         const res = await sendVerifyCode(this.email.toLowerCase(), source, { silent: true })
         if (res && res.ok === false) return showToast((res.error && res.error.message) || this.tr('auth.sendFailed'))
         showToast(this.tr('auth.codeSent'))
@@ -743,15 +1004,15 @@ export default {
       if (this.regPassword !== this.regConfirmPassword) return showToast(this.$t('auth.passwordMismatch'))
       this.busy = 'register'
       try {
-        const res = await registerEmail(
-          {
-            email: this.email.toLowerCase(),
-            password: this.regPassword,
-            verify_code: this.regCode,
-            wallet_name: DEFAULT_WALLET_NAME
-          },
-          { silent: true }
-        )
+        const payload = {
+          email: this.email.toLowerCase(),
+          password: this.regPassword,
+          verify_code: this.regCode,
+          challenge: this.registerChallenge,
+          wallet_name: DEFAULT_WALLET_NAME
+        }
+        if (this.inviteCode) payload.referral_code = this.inviteCode
+        const res = await registerEmail(payload, { silent: true })
         if (res && res.ok) return this.onLoggedIn(this.$t('auth.registerSuccess'))
         showToast((res && res.error && res.error.message) || this.tr('auth.loginFailed'))
       } catch (err) {
@@ -771,7 +1032,8 @@ export default {
           {
             email: this.email.toLowerCase(),
             password: this.forgotPassword,
-            verify_code: this.forgotCode
+            verify_code: this.forgotCode,
+            challenge: this.forgotChallenge
           },
           { silent: true }
         )
@@ -834,7 +1096,7 @@ export default {
     switchMethod() {
       this.twoFactorMethod = this.twoFactorMethod === 'otp' ? 'totp' : 'otp'
       this.code = ''
-      if (this.twoFactorMethod === 'otp' && this.cooldown <= 0) this.sendCode()
+      if (this.twoFactorMethod === 'otp' && this.cooldown <= 0) this.sendCode(true)
       this.focusOtp()
     },
 
@@ -849,10 +1111,18 @@ export default {
       if (digits.length === 6) this.onVerify()
     },
 
-    async sendCode() {
+    async sendCode(withCaptcha) {
       if (this.cooldown > 0 || this.sending || !this.email) return
       this.sending = true
       try {
+        if (withCaptcha) {
+          try {
+            await this.runCaptcha()
+          } catch (captchaErr) {
+            this.handleCaptchaError(captchaErr)
+            return
+          }
+        }
         const res = await sendVerifyCode(this.email.toLowerCase(), 'login', { silent: true })
         if (res && res.ok === false) return showToast((res.error && res.error.message) || this.tr('auth.sendFailed'))
         showToast(this.tr('auth.codeSent'))
@@ -1167,6 +1437,18 @@ export default {
     &:disabled {
       color: var(--text-tertiary);
     }
+  }
+  &__switch {
+    margin-top: 28px;
+    font-size: 24px;
+    font-weight: 500;
+    line-height: 32px;
+    text-align: center;
+    color: var(--text-primary);
+  }
+  &__legal--inline {
+    margin-top: 8px;
+    margin-bottom: 8px;
   }
   &__form-meta {
     display: flex;

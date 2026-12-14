@@ -11,21 +11,68 @@
         {{ item.label }}
       </span>
     </div>
-    <div class="kline__body">
-      <div ref="chart" class="kline__chart" />
-      <div v-if="legend" class="kline__legend">
-        <span>{{ lt('open') }} <b :class="legend.cls">{{ legend.open }}</b></span>
-        <span>{{ lt('high') }} <b :class="legend.cls">{{ legend.high }}</b></span>
-        <span>{{ lt('low') }} <b :class="legend.cls">{{ legend.low }}</b></span>
-        <span>{{ lt('close') }} <b :class="legend.cls">{{ legend.close }}</b></span>
+    <div class="kline__stage">
+      <div class="kline__body">
+        <div ref="chart" class="kline__chart" />
+        <div class="kline__brand" aria-hidden="true">AstraCore</div>
+        <div v-if="mainLegend.length" class="kline__legend">
+          <div v-for="(row, ri) in mainLegend" :key="ri" class="kline__legend-row">
+            <span v-for="(cell, ci) in row" :key="ci" :style="{ color: cell.color }">{{ cell.text }}</span>
+          </div>
+        </div>
+        <template v-if="inspect.on">
+          <i class="kline__cross-v" :style="{ left: inspect.x + 'px' }" />
+          <i class="kline__cross-h" :style="{ top: inspect.y + 'px' }" />
+          <span v-if="inspect.priceText" class="kline__cross-price" :style="{ top: inspect.y + 'px' }">{{ inspect.priceText }}</span>
+          <span v-if="inspect.timeText" class="kline__cross-time" :style="{ left: inspect.x + 'px' }">{{ inspect.timeText }}</span>
+          <div
+            v-if="inspect.rows.length"
+            ref="tip"
+            class="kline__tip"
+            :style="{ left: inspect.tipLeft + 'px', top: inspect.tipTop + 'px' }"
+          >
+            <div v-for="row in inspect.rows" :key="row.k" class="kline__tip-row">
+              <span>{{ row.k }}</span>
+              <b :style="row.color ? { color: row.color } : null">{{ row.v }}</b>
+            </div>
+          </div>
+        </template>
+        <button v-if="showLatest" type="button" class="kline__latest" aria-label="latest" @click.stop="scrollToLatest">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="9 6 15 12 9 18" />
+          </svg>
+        </button>
+        <div v-if="loading && !hasBars" class="kline__mask">
+          <van-loading size="24" color="#8C8C8C" />
+        </div>
+        <div v-else-if="!hasBars" class="kline__mask">
+          <span class="kline__empty">{{ error ? lt('failed') : lt('empty') }}</span>
+          <span v-if="error" class="kline__retry" @click="retry">{{ $t('common.retry') }}</span>
+        </div>
       </div>
-      <div v-if="loading && !hasBars" class="kline__mask">
-        <van-loading size="24" color="#8C8C8C" />
+      <div v-for="name in activeSubs" :key="name" class="kline__sub">
+        <div class="kline__sub-chart" :data-sub-chart="name" />
+        <div class="kline__sub-legend">
+          <span v-for="(cell, ci) in subLegends[name] || []" :key="ci" :style="{ color: cell.color }">{{ cell.text }}</span>
+        </div>
       </div>
-      <div v-else-if="!hasBars" class="kline__mask">
-        <span class="kline__empty">{{ error ? lt('failed') : lt('empty') }}</span>
-        <span v-if="error" class="kline__retry" @click="retry">{{ $t('common.retry') }}</span>
-      </div>
+    </div>
+    <div class="kline__studies">
+      <span
+        v-for="name in mainStudyNames"
+        :key="'m-' + name"
+        class="kline__study"
+        :class="{ 'is-active': mainStudies.includes(name) }"
+        @click="toggleStudy(name, true)"
+      >{{ name }}</span>
+      <i class="kline__study-split" />
+      <span
+        v-for="name in subStudyNames"
+        :key="'s-' + name"
+        class="kline__study"
+        :class="{ 'is-active': subStudies.includes(name) }"
+        @click="toggleStudy(name, false)"
+      >{{ name }}</span>
     </div>
   </div>
 </template>
@@ -35,17 +82,51 @@ import { getKline } from '@/api/token'
 import { formatPrice, formatAmount } from '@/utils/format'
 import { klineTopicOf } from '@/utils/tokenRealtime'
 import wsClient from '@/utils/ws'
+import {
+  MAIN_STUDIES,
+  SUB_STUDIES,
+  STUDY_COLORS,
+  computeStudies,
+  linePoints
+} from '@/utils/klineStudies'
 
 const UP = '#03C376'
 const DOWN = '#FA5151'
 const LIMIT = 300
+const PAGE = 200
 const POLL_MS = 10000
+const TARGET_SPACING = 6
+const ZOOM_SPACING = 14
+const MIN_SPACING = 1.5
+const MAX_SPACING = 24
+const MARGIN_TOP = 0.08
+const MARGIN_BOT = 0.04
 
 const INTERVALS = ['1m', '5m', '15m', '1h', '4h', '1d', '1w']
 
 const LOCAL = {
-  zh: { open: '开', high: '高', low: '低', close: '收', failed: 'K 线加载失败', empty: '暂无 K 线数据' },
-  en: { open: 'O', high: 'H', low: 'L', close: 'C', failed: 'Failed to load chart', empty: 'No chart data' }
+  zh: {
+    open: '开',
+    high: '高',
+    low: '低',
+    close: '收',
+    time: '时间',
+    chg: '涨跌幅',
+    vol: '成交量',
+    failed: 'K 线加载失败',
+    empty: '暂无 K 线数据'
+  },
+  en: {
+    open: 'Open',
+    high: 'High',
+    low: 'Low',
+    close: 'Close',
+    time: 'Time',
+    chg: 'Change',
+    vol: 'Volume',
+    failed: 'Failed to load chart',
+    empty: 'No chart data'
+  }
 }
 
 const pad2 = (n) => String(n).padStart(2, '0')
@@ -69,11 +150,28 @@ const normalizeBars = (list) => {
     .sort((a, b) => a.time - b.time)
 }
 
-const volumePoint = (b) => ({
-  time: b.time,
-  value: b.vol,
-  color: b.close >= b.open ? 'rgba(3, 195, 118, 0.35)' : 'rgba(250, 81, 81, 0.35)'
-})
+const fmtPrice = (v) => formatPrice(v, { prefix: '' })
+
+const fmtVol = (v) => {
+  if (v == null || !Number.isFinite(Number(v))) return '--'
+  return Math.round(Number(v)).toLocaleString()
+}
+
+const fmtOsc = (v) => {
+  if (v == null || !Number.isFinite(Number(v))) return '--'
+  const n = Number(v)
+  const a = Math.abs(n)
+  if (a >= 1000) return n.toFixed(2)
+  if (a >= 1) return n.toFixed(4)
+  return n.toFixed(6)
+}
+
+const fmtCell = (v) => (v == null || !Number.isFinite(Number(v)) ? '--' : fmtPrice(v))
+
+const fmtAxisTime = (sec) => {
+  const d = new Date(sec * 1000)
+  return `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+}
 
 export default {
   name: 'TokenKlineChart',
@@ -92,7 +190,24 @@ export default {
       loading: true,
       error: false,
       hasBars: false,
-      legend: null
+      mainStudyNames: MAIN_STUDIES,
+      subStudyNames: SUB_STUDIES,
+      mainStudies: [],
+      subStudies: [],
+      mainLegend: [],
+      subLegends: {},
+      showLatest: false,
+      inspect: {
+        on: false,
+        x: 0,
+        y: 0,
+        tipLeft: 8,
+        tipTop: 8,
+        priceText: '',
+        timeText: '',
+        rows: [],
+        index: -1
+      }
     }
   },
   computed: {
@@ -101,6 +216,9 @@ export default {
     },
     detailProxy() {
       return this.topics ? { topics: this.topics } : null
+    },
+    activeSubs() {
+      return SUB_STUDIES.filter((name) => this.subStudies.includes(name))
     }
   },
   watch: {
@@ -116,13 +234,23 @@ export default {
   },
   mounted() {
     document.addEventListener('visibilitychange', this.onVisibility)
+    this.bars = []
+    this.mainSeriesList = []
+    this.subCharts = []
+    this.marginTop = MARGIN_TOP
+    this.marginBot = MARGIN_BOT
+    this.doubleTapZoomed = false
+    this.historyDone = false
     this.setup()
   },
   beforeUnmount() {
     this.destroyed = true
     this.stopPoll()
     this.unsubWs()
+    this.unbindGestures()
+    this.clearLongPress()
     document.removeEventListener('visibilitychange', this.onVisibility)
+    this.destroySubs()
     if (this.chart) this.chart.remove()
     this.chart = null
   },
@@ -144,21 +272,24 @@ export default {
         return
       }
       if (this.destroyed) return
+      this.lib = lib
       this.initChart(lib)
+      this.bindGestures()
       this.load()
     },
     retry() {
       if (this.chart) this.load()
       else this.setup()
     },
-    initChart({ createChart, CandlestickSeries, HistogramSeries, CrosshairMode }) {
+    chartOptions() {
       const priceFormatter = (p) => formatPrice(p, { prefix: '' })
-      this.chart = createChart(this.$refs.chart, {
+      return {
         autoSize: true,
         layout: {
           background: { type: 'solid', color: '#111111' },
           textColor: '#8C8C8C',
-          fontSize: 10
+          fontSize: 10,
+          attributionLogo: false
         },
         grid: {
           vertLines: { color: '#1E1E1E' },
@@ -166,14 +297,15 @@ export default {
         },
         rightPriceScale: {
           borderVisible: false,
-          scaleMargins: { top: 0.12, bottom: 0.24 }
+          scaleMargins: { top: this.marginTop, bottom: this.marginBot }
         },
         timeScale: {
           borderVisible: false,
           timeVisible: true,
           secondsVisible: false,
           rightOffset: 3,
-          barSpacing: 6,
+          barSpacing: TARGET_SPACING,
+          minBarSpacing: MIN_SPACING,
           tickMarkFormatter: (time, type) => {
             const d = new Date(time * 1000)
             if (type === 0) return String(d.getFullYear())
@@ -181,9 +313,24 @@ export default {
             return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
           }
         },
-        crosshair: { mode: CrosshairMode.Normal },
-        // let the page scroll vertically over the chart
-        handleScroll: { vertTouchDrag: false },
+        crosshair: {
+          mode: this.lib.CrosshairMode.Normal,
+          vertLine: { visible: false, labelVisible: false },
+          horzLine: { visible: false, labelVisible: false }
+        },
+        kineticScroll: { touch: true, mouse: false },
+        trackingMode: { exitMode: this.lib.TrackingModeExitMode.OnTouchEnd },
+        handleScroll: {
+          mouseWheel: true,
+          pressedMouseMove: true,
+          horzTouchDrag: true,
+          vertTouchDrag: false
+        },
+        handleScale: {
+          axisPressedMouseMove: { time: true, price: true },
+          mouseWheel: true,
+          pinch: true
+        },
         localization: {
           priceFormatter,
           timeFormatter: (time) => {
@@ -191,8 +338,12 @@ export default {
             return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`
           }
         }
-      })
-      this.candles = this.chart.addSeries(CandlestickSeries, {
+      }
+    },
+    initChart(lib) {
+      const priceFormatter = (p) => formatPrice(p, { prefix: '' })
+      this.chart = lib.createChart(this.$refs.chart, this.chartOptions())
+      this.candles = this.chart.addSeries(lib.CandlestickSeries, {
         upColor: UP,
         downColor: DOWN,
         wickUpColor: UP,
@@ -200,18 +351,652 @@ export default {
         borderVisible: false,
         priceFormat: { type: 'custom', formatter: priceFormatter, minMove: 1e-12 }
       })
-      this.volume = this.chart.addSeries(HistogramSeries, {
-        priceScaleId: '',
-        priceFormat: { type: 'custom', formatter: (v) => formatAmount(v, { prefix: '' }) },
-        lastValueVisible: false,
-        priceLineVisible: false
+      this.chart.timeScale().subscribeVisibleLogicalRangeChange(this.onRange)
+    },
+    bindGestures() {
+      const el = this.$refs.chart
+      if (!el) return
+      this._gestureEl = el
+      el.addEventListener('pointerdown', this.onPointerDown, true)
+      el.addEventListener('pointermove', this.onPointerMove, true)
+      el.addEventListener('pointerup', this.onPointerUp, true)
+      el.addEventListener('pointercancel', this.onPointerCancel, true)
+      el.addEventListener('pointerleave', this.onPointerCancel, true)
+    },
+    unbindGestures() {
+      const el = this._gestureEl
+      if (!el) return
+      el.removeEventListener('pointerdown', this.onPointerDown, true)
+      el.removeEventListener('pointermove', this.onPointerMove, true)
+      el.removeEventListener('pointerup', this.onPointerUp, true)
+      el.removeEventListener('pointercancel', this.onPointerCancel, true)
+      el.removeEventListener('pointerleave', this.onPointerCancel, true)
+      this._gestureEl = null
+    },
+    localPoint(ev) {
+      const rect = this.$refs.chart.getBoundingClientRect()
+      return { x: ev.clientX - rect.left, y: ev.clientY - rect.top, w: rect.width, h: rect.height }
+    },
+    axisAt(pt) {
+      let scaleW = 52
+      try {
+        scaleW = this.chart.priceScale('right').width() || scaleW
+      } catch (e) {
+        // keep fallback width
+      }
+      if (pt.x >= pt.w - scaleW) return 'price'
+      if (pt.y >= pt.h - 28) return 'time'
+      return ''
+    },
+    clearLongPress() {
+      if (this.longPressTimer) {
+        clearTimeout(this.longPressTimer)
+        this.longPressTimer = null
+      }
+    },
+    onPointerDown(ev) {
+      if (!this.chart || ev.button) return
+      if (this.gesture && this.gesture.id !== ev.pointerId) {
+        this.pinch = true
+        this.clearLongPress()
+        return
+      }
+      const pt = this.localPoint(ev)
+      this.pinch = false
+      this.gesture = {
+        id: ev.pointerId,
+        x: pt.x,
+        y: pt.y,
+        moved: false,
+        axis: this.axisAt(pt),
+        inspectWasOn: this.inspect.on,
+        draggingInspect: false,
+        last: pt
+      }
+      try {
+        ev.currentTarget.setPointerCapture(ev.pointerId)
+      } catch (e) {
+        // capture is optional
+      }
+      this.clearLongPress()
+      if (this.gesture.axis) {
+        this.setPanEnabled(false)
+        return
+      }
+      this.longPressTimer = setTimeout(() => {
+        this.longPressTimer = null
+        if (!this.gesture || this.gesture.moved || this.pinch) return
+        this.gesture.draggingInspect = true
+        this.setPanEnabled(false)
+        this.showInspectAt(this.gesture.x, this.gesture.y)
+      }, 300)
+    },
+    onPointerMove(ev) {
+      const g = this.gesture
+      if (!g || g.id !== ev.pointerId || this.pinch) return
+      const pt = this.localPoint(ev)
+      if (g.axis === 'price') {
+        const dy = pt.y - g.last.y
+        g.last = pt
+        const h = Math.max(1, pt.h)
+        const delta = (dy / h) * 2.4
+        this.marginTop = Math.min(0.45, Math.max(0.02, this.marginTop + delta))
+        this.marginBot = Math.min(0.45, Math.max(0.02, this.marginBot + delta))
+        this.applyMargins()
+        this.doubleTapZoomed = false
+        return
+      }
+      if (g.axis === 'time') {
+        const dx = pt.x - g.last.x
+        g.last = pt
+        const plotW = Math.max(1, pt.w - 52)
+        let cur = TARGET_SPACING
+        try {
+          cur = Number(this.chart.timeScale().options().barSpacing) || TARGET_SPACING
+        } catch (e) {
+          // keep current spacing
+        }
+        this.applyBarSpacing(cur * (1 + dx / plotW))
+        return
+      }
+      if (!g.moved && (Math.abs(pt.x - g.x) > 6 || Math.abs(pt.y - g.y) > 6)) {
+        g.moved = true
+        this.clearLongPress()
+        if (g.inspectWasOn && this.inspect.on && !g.draggingInspect) this.hideInspect()
+      }
+      if (g.draggingInspect && this.inspect.on) {
+        this.showInspectAt(pt.x, pt.y)
+        ev.preventDefault()
+        ev.stopPropagation()
+      }
+    },
+    onPointerUp(ev) {
+      const g = this.gesture
+      if (!g || (ev && g.id !== ev.pointerId)) return
+      this.clearLongPress()
+      this.gesture = null
+      if (g.axis) {
+        this.setPanEnabled(true)
+        const now = Date.now()
+        const pt = ev ? this.localPoint(ev) : g
+        if (this.lastAxisTap && now - this.lastAxisTap.at < 280 && this.lastAxisTap.axis === g.axis) {
+          if (g.axis === 'price') this.resetMargins()
+          else {
+            this.applyBarSpacing(TARGET_SPACING)
+            this.scrollToLatest()
+          }
+          this.lastAxisTap = null
+        } else {
+          this.lastAxisTap = { at: now, axis: g.axis }
+        }
+        void pt
+        return
+      }
+      if (g.draggingInspect) {
+        this.restorePan()
+        return
+      }
+      if (g.moved || this.pinch) return
+      const pt = ev ? this.localPoint(ev) : { x: g.x, y: g.y }
+      const now = Date.now()
+      const isDouble =
+        this.lastTap &&
+        now - this.lastTap.at < 280 &&
+        Math.hypot(pt.x - this.lastTap.x, pt.y - this.lastTap.y) < 28
+      this.lastTap = { at: now, x: pt.x, y: pt.y }
+      if (isDouble) {
+        if (this.inspect.on) this.hideInspect()
+        this.toggleDoubleTapZoom(pt)
+        this.lastTap = null
+        return
+      }
+      if (g.inspectWasOn) this.hideInspect()
+      else this.showInspectAt(pt.x, pt.y)
+    },
+    onPointerCancel() {
+      this.clearLongPress()
+      if (this.gesture && (this.gesture.axis || this.gesture.draggingInspect)) this.restorePan()
+      this.gesture = null
+    },
+    restorePan() {
+      this.setPanEnabled(true)
+      if (!this.chart) return
+      try {
+        this.chart.applyOptions({ kineticScroll: { touch: true, mouse: false } })
+      } catch (e) {
+        // chart may be tearing down
+      }
+    },
+    setPanEnabled(enabled) {
+      if (!this.chart) return
+      const handleScroll = {
+        mouseWheel: enabled,
+        pressedMouseMove: enabled,
+        horzTouchDrag: enabled,
+        vertTouchDrag: false
+      }
+      this.chart.applyOptions({ handleScroll })
+      this.subCharts.forEach((item) => {
+        try {
+          item.chart.applyOptions({ handleScroll })
+        } catch (e) {
+          // sub chart may already be removed
+        }
       })
-      this.volume.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } })
-      this.chart.subscribeCrosshairMove(this.onCrosshair)
+    },
+    applyMargins() {
+      if (!this.chart) return
+      const opts = { autoScale: true, scaleMargins: { top: this.marginTop, bottom: this.marginBot } }
+      try {
+        this.chart.priceScale('right').applyOptions(opts)
+      } catch (e) {
+        // chart may be tearing down
+      }
+      if (this.inspect.on) this.placeInspect()
+    },
+    resetMargins() {
+      this.marginTop = MARGIN_TOP
+      this.marginBot = MARGIN_BOT
+      this.applyMargins()
+    },
+    applyBarSpacing(spacing) {
+      const next = Math.min(MAX_SPACING, Math.max(MIN_SPACING, spacing))
+      if (!this.chart) return next
+      this.chart.timeScale().applyOptions({ barSpacing: next })
+      this.subCharts.forEach((item) => {
+        try {
+          item.chart.timeScale().applyOptions({ barSpacing: next })
+        } catch (e) {
+          // ignore removed sub chart
+        }
+      })
+      this.syncSubs()
+      return next
+    },
+    estimateSpacing() {
+      if (!this.chart || !this.$refs.chart) return TARGET_SPACING
+      const range = this.chart.timeScale().getVisibleLogicalRange()
+      const w = this.$refs.chart.clientWidth || 1
+      if (!range) return TARGET_SPACING
+      return w / Math.max(1, range.to - range.from)
+    },
+    isDefaultZoom() {
+      if (Math.abs(this.estimateSpacing() - TARGET_SPACING) > 1.2) return false
+      if (Math.abs(this.marginTop - MARGIN_TOP) > 0.015 || Math.abs(this.marginBot - MARGIN_BOT) > 0.015) return false
+      return true
+    },
+    toggleDoubleTapZoom(pt) {
+      if (!this.chart) return
+      if (!this.isDefaultZoom() || this.doubleTapZoomed) {
+        this.doubleTapZoomed = false
+        this.applyBarSpacing(TARGET_SPACING)
+        this.resetMargins()
+        this.scrollToLatest()
+        return
+      }
+      this.doubleTapZoomed = true
+      let anchor = null
+      try {
+        anchor = this.chart.timeScale().coordinateToTime(pt.x)
+      } catch (e) {
+        anchor = null
+      }
+      this.applyBarSpacing(ZOOM_SPACING)
+      if (anchor != null) {
+        try {
+          const x = this.chart.timeScale().timeToCoordinate(anchor)
+          const range = this.chart.timeScale().getVisibleLogicalRange()
+          const plotW = this.$refs.chart.clientWidth || 1
+          if (range && x != null) {
+            const shift = (x - plotW / 2) / ZOOM_SPACING
+            if (Number.isFinite(shift)) {
+              this.chart.timeScale().setVisibleLogicalRange({ from: range.from + shift, to: range.to + shift })
+              this.syncSubs()
+            }
+          }
+        } catch (e) {
+          // keep zoomed range if anchor fails
+        }
+      }
+    },
+    indexOfTime(sec) {
+      const bars = this.bars || []
+      if (!bars.length) return -1
+      let best = 0
+      let diff = Infinity
+      for (let i = 0; i < bars.length; i++) {
+        const d = Math.abs(bars[i].time - sec)
+        if (d < diff) {
+          diff = d
+          best = i
+        }
+      }
+      return best
+    },
+    showInspectAt(x, y) {
+      if (!this.chart || !this.bars || !this.bars.length) return
+      let time = null
+      try {
+        time = this.chart.timeScale().coordinateToTime(x)
+      } catch (e) {
+        time = null
+      }
+      if (time == null) return
+      const sec = typeof time === 'object' ? Number(time.timestamp) : Number(time)
+      const index = this.indexOfTime(sec)
+      if (index < 0) return
+      let price = null
+      try {
+        price = this.candles.coordinateToPrice(y)
+      } catch (e) {
+        price = null
+      }
+      const bar = this.bars[index]
+      if (price == null || !Number.isFinite(Number(price))) price = bar.close
+      this.inspect.on = true
+      this.inspect.index = index
+      this.inspect.x = x
+      this.inspect.y = y
+      this.inspect.priceText = fmtPrice(price)
+      this.inspect.timeText = fmtAxisTime(bar.time)
+      this.inspect.rows = this.inspectRows(bar)
+      this.refreshLegend(index)
+      this.$nextTick(() => this.placeInspect())
+    },
+    inspectRows(bar) {
+      const chg = bar.open ? ((bar.close - bar.open) / bar.open) * 100 : 0
+      const color = bar.close >= bar.open ? UP : DOWN
+      const chgTxt = `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`
+      return [
+        { k: this.lt('time'), v: fmtAxisTime(bar.time) },
+        { k: this.lt('open'), v: fmtPrice(bar.open) },
+        { k: this.lt('high'), v: fmtPrice(bar.high) },
+        { k: this.lt('low'), v: fmtPrice(bar.low) },
+        { k: this.lt('close'), v: fmtPrice(bar.close), color },
+        { k: this.lt('chg'), v: chgTxt, color },
+        { k: this.lt('vol'), v: fmtVol(bar.vol) }
+      ]
+    },
+    placeInspect() {
+      const host = this.$refs.chart
+      const tip = this.$refs.tip
+      if (!host || !this.inspect.on) return
+      const w = host.clientWidth
+      const h = host.clientHeight
+      const tipW = (tip && tip.offsetWidth) || 120
+      const tipH = (tip && tip.offsetHeight) || 140
+      let left = this.inspect.x < w / 2 ? this.inspect.x + 14 : this.inspect.x - tipW - 14
+      left = Math.max(8, Math.min(left, w - tipW - 8))
+      let top = this.inspect.y - tipH / 2
+      if (top < 8) top = 8
+      if (top + tipH > h - 8) top = Math.max(8, h - tipH - 8)
+      this.inspect.tipLeft = Math.round(left)
+      this.inspect.tipTop = Math.round(top)
+    },
+    hideInspect() {
+      if (!this.inspect.on) return
+      this.inspect.on = false
+      this.inspect.rows = []
+      this.inspect.index = -1
+      this.refreshLegend(this.rightEdgeIndex())
+    },
+    rightEdgeIndex() {
+      const bars = this.bars || []
+      if (!bars.length || !this.chart) return Math.max(0, bars.length - 1)
+      try {
+        const range = this.chart.timeScale().getVisibleLogicalRange()
+        if (!range) return bars.length - 1
+        return Math.max(0, Math.min(bars.length - 1, Math.round(range.to)))
+      } catch (e) {
+        return bars.length - 1
+      }
+    },
+    refreshLegend(index) {
+      const studies = this.studyData
+      const bars = this.bars || []
+      if (!studies || !bars.length) {
+        this.mainLegend = []
+        this.subLegends = {}
+        return
+      }
+      const i = Math.max(0, Math.min(bars.length - 1, index == null ? bars.length - 1 : index))
+      const { C1, C2, C3 } = STUDY_COLORS
+      const rows = []
+      if (this.mainStudies.includes('MA')) {
+        rows.push([
+          { color: C1, text: `MA(5):${fmtCell(studies.ma5[i])}` },
+          { color: C2, text: `MA(10):${fmtCell(studies.ma10[i])}` },
+          { color: C3, text: `MA(20):${fmtCell(studies.ma20[i])}` }
+        ])
+      }
+      if (this.mainStudies.includes('EMA')) {
+        rows.push([
+          { color: C1, text: `EMA(5):${fmtCell(studies.ema5[i])}` },
+          { color: C2, text: `EMA(10):${fmtCell(studies.ema10[i])}` },
+          { color: C3, text: `EMA(20):${fmtCell(studies.ema20[i])}` }
+        ])
+      }
+      if (this.mainStudies.includes('BOLL')) {
+        rows.push([
+          { color: C1, text: `UP:${fmtCell(studies.bollUp[i])}` },
+          { color: C2, text: `MID:${fmtCell(studies.bollMid[i])}` },
+          { color: C3, text: `DN:${fmtCell(studies.bollDn[i])}` }
+        ])
+      }
+      if (this.mainStudies.includes('SAR')) {
+        rows.push([{ color: C1, text: `SAR:${fmtCell(studies.sar[i])}` }])
+      }
+      this.mainLegend = rows
+      const legends = {}
+      if (this.subStudies.includes('VOL')) {
+        legends.VOL = [
+          { color: '#bbbbbb', text: `Vol: ${fmtVol(studies.vols[i])}` },
+          { color: C1, text: `MA(5): ${fmtVol(studies.volMa5[i])}` },
+          { color: C2, text: `MA(10): ${fmtVol(studies.volMa10[i])}` }
+        ]
+      }
+      if (this.subStudies.includes('MACD')) {
+        legends.MACD = [
+          { color: C1, text: `DIF:${fmtOsc(studies.dif[i])}` },
+          { color: C2, text: `DEA:${fmtOsc(studies.dea[i])}` },
+          { color: C3, text: `MACD:${fmtOsc(studies.macd[i])}` }
+        ]
+      }
+      if (this.subStudies.includes('KDJ')) {
+        legends.KDJ = [
+          { color: C1, text: `K:${fmtOsc(studies.kdjK[i])}` },
+          { color: C2, text: `D:${fmtOsc(studies.kdjD[i])}` },
+          { color: C3, text: `J:${fmtOsc(studies.kdjJ[i])}` }
+        ]
+      }
+      if (this.subStudies.includes('RSI')) {
+        legends.RSI = [{ color: C1, text: `RSI(14):${fmtOsc(studies.rsi[i])}` }]
+      }
+      if (this.subStudies.includes('OBV')) {
+        legends.OBV = [{ color: C3, text: `OBV:${fmtVol(studies.obv[i])}` }]
+      }
+      this.subLegends = legends
+    },
+    toggleStudy(name, isMain) {
+      const list = isMain ? this.mainStudies : this.subStudies
+      const i = list.indexOf(name)
+      if (i >= 0) list.splice(i, 1)
+      else list.push(name)
+      if (isMain) this.applyMainStudies()
+      else this.$nextTick(() => this.rebuildSubs())
+      this.refreshLegend(this.inspect.on ? this.inspect.index : this.rightEdgeIndex())
+    },
+    applyMainStudies() {
+      if (!this.chart || !this.lib) return
+      this.mainSeriesList.forEach((series) => {
+        try {
+          this.chart.removeSeries(series)
+        } catch (e) {
+          // series already gone
+        }
+      })
+      this.mainSeriesList = []
+      const studies = this.studyData
+      if (!studies) return
+      const { C1, C2, C3 } = STUDY_COLORS
+      const addLine = (color, values) => {
+        const series = this.chart.addSeries(this.lib.LineSeries, {
+          color,
+          lineWidth: 1,
+          priceScaleId: 'right',
+          lastValueVisible: false,
+          priceLineVisible: false,
+          crosshairMarkerVisible: false
+        })
+        series.setData(linePoints(studies.times, values))
+        this.mainSeriesList.push(series)
+      }
+      if (this.mainStudies.includes('MA')) {
+        addLine(C1, studies.ma5)
+        addLine(C2, studies.ma10)
+        addLine(C3, studies.ma20)
+      }
+      if (this.mainStudies.includes('EMA')) {
+        addLine(C1, studies.ema5)
+        addLine(C2, studies.ema10)
+        addLine(C3, studies.ema20)
+      }
+      if (this.mainStudies.includes('BOLL')) {
+        addLine(C1, studies.bollUp)
+        addLine(C2, studies.bollMid)
+        addLine(C3, studies.bollDn)
+      }
+      if (this.mainStudies.includes('SAR')) {
+        const series = this.chart.addSeries(this.lib.LineSeries, {
+          color: C1,
+          priceScaleId: 'right',
+          lineVisible: false,
+          pointMarkersVisible: true,
+          pointMarkersRadius: 1.2,
+          lastValueVisible: false,
+          priceLineVisible: false,
+          crosshairMarkerVisible: false
+        })
+        series.setData(linePoints(studies.times, studies.sar))
+        this.mainSeriesList.push(series)
+      }
+    },
+    destroySubs() {
+      this.subCharts.forEach((item) => {
+        try {
+          item.chart.remove()
+        } catch (e) {
+          // already removed
+        }
+      })
+      this.subCharts = []
+    },
+    rebuildSubs() {
+      this.destroySubs()
+      if (!this.lib || !this.$el) return
+      const studies = this.studyData
+      this.activeSubs.forEach((name) => {
+        const el = this.$el.querySelector(`[data-sub-chart="${name}"]`)
+        if (!el) return
+        const chart = this.lib.createChart(el, {
+          autoSize: true,
+          layout: {
+            background: { type: 'solid', color: '#111111' },
+            textColor: '#8C8C8C',
+            fontSize: 10,
+            attributionLogo: false
+          },
+          grid: { vertLines: { visible: false }, horzLines: { visible: false } },
+          timeScale: { visible: false, barSpacing: TARGET_SPACING, minBarSpacing: MIN_SPACING },
+          rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.08 } },
+          crosshair: {
+            vertLine: { visible: false, labelVisible: false },
+            horzLine: { visible: false, labelVisible: false }
+          },
+          handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+          handleScale: { mouseWheel: true, pinch: true }
+        })
+        const item = { name, chart }
+        if (studies) this.fillSub(item, studies)
+        this.subCharts.push(item)
+      })
+      this.syncSubs()
+    },
+    fillSub(item, studies) {
+      const { chart, name } = item
+      const { C1, C2, C3 } = STUDY_COLORS
+      const line = (color, values) => {
+        const series = chart.addSeries(this.lib.LineSeries, {
+          color,
+          lineWidth: 1,
+          lastValueVisible: false,
+          priceLineVisible: false,
+          crosshairMarkerVisible: false
+        })
+        series.setData(linePoints(studies.times, values))
+      }
+      if (name === 'VOL') {
+        const series = chart.addSeries(this.lib.HistogramSeries, {
+          lastValueVisible: false,
+          priceLineVisible: false,
+          priceFormat: { type: 'custom', formatter: (v) => formatAmount(v, { prefix: '' }) }
+        })
+        series.setData(
+          (this.bars || []).map((b) => ({
+            time: b.time,
+            value: b.vol,
+            color: b.close >= b.open ? 'rgba(3, 195, 118, 0.55)' : 'rgba(250, 81, 81, 0.55)'
+          }))
+        )
+        return
+      }
+      if (name === 'MACD') {
+        const hist = chart.addSeries(this.lib.HistogramSeries, {
+          lastValueVisible: false,
+          priceLineVisible: false
+        })
+        hist.setData(
+          studies.times
+            .map((time, i) => ({
+              time,
+              value: studies.macd[i],
+              color: studies.macd[i] >= 0 ? 'rgba(1,175,112,0.55)' : 'rgba(218,41,3,0.55)'
+            }))
+            .filter((p) => p.value != null && Number.isFinite(p.value))
+        )
+        line(C1, studies.dif)
+        line(C2, studies.dea)
+        return
+      }
+      if (name === 'KDJ') {
+        line(C1, studies.kdjK)
+        line(C2, studies.kdjD)
+        line(C3, studies.kdjJ)
+        return
+      }
+      if (name === 'RSI') {
+        line(C1, studies.rsi)
+        return
+      }
+      if (name === 'OBV') line(C3, studies.obv)
+    },
+    syncSubs() {
+      if (!this.chart || this.syncing) return
+      let range = null
+      try {
+        range = this.chart.timeScale().getVisibleLogicalRange()
+      } catch (e) {
+        return
+      }
+      if (!range) return
+      this.syncing = true
+      this.subCharts.forEach((item) => {
+        try {
+          item.chart.timeScale().setVisibleLogicalRange(range)
+        } catch (e) {
+          // sub chart may not have data yet
+        }
+      })
+      this.syncing = false
+    },
+    paintBars() {
+      if (!this.candles) return
+      const bars = this.bars || []
+      this.candles.setData(bars)
+      this.studyData = computeStudies(bars)
+      this.applyMainStudies()
+      this.$nextTick(() => this.rebuildSubs())
+      this.refreshLegend(this.inspect.on ? this.inspect.index : this.rightEdgeIndex())
+    },
+    applyLiveBar(bar) {
+      if (!this.candles || !bar) return
+      this.candles.update(bar)
+      const bars = this.bars || []
+      const last = bars[bars.length - 1]
+      if (last && last.time === bar.time) bars[bars.length - 1] = bar
+      else if (!last || bar.time > last.time) bars.push(bar)
+      this.bars = bars
+      this.studyData = computeStudies(bars)
+      this.applyMainStudies()
+      this.subCharts.forEach((item) => {
+        try {
+          item.chart.remove()
+        } catch (e) {
+          // ignore
+        }
+      })
+      this.subCharts = []
+      this.$nextTick(() => this.rebuildSubs())
+      this.hasBars = bars.length > 0
+      this.lastBar = bar
+      if (this.inspect.on) this.showInspectAt(this.inspect.x, this.inspect.y)
+      else this.refreshLegend(this.rightEdgeIndex())
+      this.$emit('tick', bar.close)
     },
     selectInterval(value) {
       if (value === this.interval) return
       this.interval = value
+      this.hideInspect()
       this.load()
     },
     syncWs() {
@@ -230,11 +1015,7 @@ export default {
         }
         if (!(bar.time > 0) || !(bar.close > 0)) return
         if (this.lastBar && bar.time < this.lastBar.time) return
-        this.candles.update(bar)
-        this.volume.update(volumePoint(bar))
-        this.lastBar = bar
-        this.hasBars = true
-        this.$emit('tick', bar.close)
+        this.applyLiveBar(bar)
       })
     },
     unsubWs() {
@@ -243,36 +1024,45 @@ export default {
         this._wsOff = null
       }
     },
-    params(limit) {
+    params(limit, endTime) {
       const p = {
         token_address: this.address,
         chain_name: this.chain,
-        end_time: Math.floor(Date.now() / 1000),
+        end_time: endTime || Math.floor(Date.now() / 1000),
         limit,
         interval: this.interval
       }
       if (this.pools) p.pools = this.pools
       return p
     },
+    fitInitial(bars) {
+      if (!this.chart) return
+      if (bars.length > 90) {
+        this.chart.timeScale().setVisibleLogicalRange({ from: bars.length - 90, to: bars.length + 2 })
+      } else {
+        this.chart.timeScale().fitContent()
+      }
+      this.syncSubs()
+    },
     async load() {
       this.stopPoll()
       const seq = (this.seq = (this.seq || 0) + 1)
       this.loading = true
       this.error = false
+      this.historyDone = false
+      this.loadingMore = false
       try {
         const res = await getKline(this.params(LIMIT), { silent: true })
         if (seq !== this.seq || !this.chart) return
         if (!res || !res.ok) throw new Error('kline')
         const bars = normalizeBars(res.data)
-        this.candles.setData(bars)
-        this.volume.setData(bars.map(volumePoint))
+        this.bars = bars
         this.hasBars = bars.length > 0
         this.lastBar = bars[bars.length - 1] || null
-        if (bars.length > 90) {
-          this.chart.timeScale().setVisibleLogicalRange({ from: bars.length - 90, to: bars.length + 2 })
-        } else {
-          this.chart.timeScale().fitContent()
-        }
+        this.historyDone = bars.length < LIMIT
+        this.paintBars()
+        this.fitInitial(bars)
+        this.updateFollow()
         if (this.lastBar) this.$emit('tick', this.lastBar.close)
         this.$emit(
           'bars',
@@ -284,11 +1074,96 @@ export default {
         if (seq !== this.seq) return
         this.error = true
         this.hasBars = false
+        this.bars = []
         if (this.candles) this.candles.setData([])
-        if (this.volume) this.volume.setData([])
+        this.applyMainStudies()
+        this.destroySubs()
       } finally {
         if (seq === this.seq) this.loading = false
       }
+    },
+    async loadMore() {
+      if (this.loadingMore || this.historyDone || !this.bars || !this.bars.length || !this.chart) return
+      this.loadingMore = true
+      const seq = this.seq
+      const oldest = this.bars[0].time
+      const before = this.bars.length
+      let range = null
+      try {
+        range = this.chart.timeScale().getVisibleLogicalRange()
+      } catch (e) {
+        range = null
+      }
+      try {
+        const res = await getKline(this.params(PAGE, oldest - 1), { silent: true })
+        if (seq !== this.seq || !this.chart) return
+        if (!res || !res.ok) return
+        const older = normalizeBars(res.data).filter((b) => b.time < oldest)
+        if (!older.length) {
+          this.historyDone = true
+          return
+        }
+        const seen = new Set(this.bars.map((b) => b.time))
+        const merged = older.filter((b) => !seen.has(b.time)).concat(this.bars)
+        if (merged.length <= before) {
+          this.historyDone = true
+          return
+        }
+        this.bars = merged
+        this.historyDone = older.length < PAGE
+        this.paintBars()
+        const added = merged.length - before
+        if (range) {
+          this.chart.timeScale().setVisibleLogicalRange({ from: range.from + added, to: range.to + added })
+          this.syncSubs()
+        }
+      } catch (e) {
+        // keep current history on transient errors
+      } finally {
+        if (seq === this.seq) this.loadingMore = false
+      }
+    },
+    onRange(range) {
+      this.syncSubs()
+      this.updateFollow()
+      if (!this.inspect.on) this.refreshLegend(this.rightEdgeIndex())
+      if (!range || !this.bars || !this.bars.length) return
+      const span = Math.max(1, range.to - range.from)
+      if (range.from > span * 3) return
+      const now = Date.now()
+      if (this.lastLoadMoreAt && now - this.lastLoadMoreAt < 350) return
+      this.lastLoadMoreAt = now
+      this.loadMore()
+    },
+    updateFollow() {
+      if (!this.chart || !this.bars || !this.bars.length) {
+        this.showLatest = false
+        return
+      }
+      let range = null
+      try {
+        range = this.chart.timeScale().getVisibleLogicalRange()
+      } catch (e) {
+        range = null
+      }
+      const follow = !range || range.to >= this.bars.length - 1.2
+      this.showLatest = !follow
+      try {
+        this.chart.timeScale().applyOptions({ shiftVisibleRangeOnNewBar: follow })
+      } catch (e) {
+        // option may be unsupported during teardown
+      }
+    },
+    scrollToLatest() {
+      if (!this.chart) return
+      try {
+        this.chart.timeScale().scrollToRealTime()
+      } catch (e) {
+        this.fitInitial(this.bars || [])
+      }
+      this.resetMargins()
+      this.syncSubs()
+      this.updateFollow()
     },
     async refreshTail() {
       const seq = this.seq
@@ -297,11 +1172,8 @@ export default {
         if (seq !== this.seq || !this.chart || !res || !res.ok) return
         normalizeBars(res.data).forEach((b) => {
           if (this.lastBar && b.time < this.lastBar.time) return
-          this.candles.update(b)
-          this.volume.update(volumePoint(b))
-          this.lastBar = b
+          this.applyLiveBar(b)
         })
-        if (this.lastBar) this.$emit('tick', this.lastBar.close)
       } catch (e) {
         // keep current bars on transient errors
       }
@@ -320,21 +1192,6 @@ export default {
       else if (this.hasBars) {
         this.refreshTail()
         this.startPoll()
-      }
-    },
-    onCrosshair(param) {
-      const bar = param && param.time ? param.seriesData.get(this.candles) : null
-      if (!bar) {
-        this.legend = null
-        return
-      }
-      const f = (v) => formatPrice(v, { prefix: '' })
-      this.legend = {
-        open: f(bar.open),
-        high: f(bar.high),
-        low: f(bar.low),
-        close: f(bar.close),
-        cls: bar.close >= bar.open ? 'up' : 'down'
       }
     }
   }
@@ -369,25 +1226,193 @@ export default {
   &__body {
     position: relative;
     height: 640px;
+    touch-action: pan-y;
   }
   &__chart {
     width: 100%;
     height: 100%;
+    touch-action: pan-y;
+    :deep(a#tv-attr-logo),
+    :deep(a[href*='tradingview.com']) {
+      display: none !important;
+    }
+  }
+  &__brand {
+    position: absolute;
+    left: 32px;
+    bottom: 56px;
+    z-index: 2;
+    font-size: 40px;
+    line-height: 48px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: rgba(255, 255, 255, 0.1);
+    pointer-events: none;
+    user-select: none;
+    white-space: nowrap;
   }
   &__legend {
     position: absolute;
-    left: 24px;
+    left: 16px;
     top: 8px;
     z-index: 3;
     display: flex;
-    gap: 16px;
+    flex-direction: column;
+    gap: 4px;
     font-size: 20px;
     line-height: 28px;
-    color: var(--text-tertiary);
     pointer-events: none;
+  }
+  &__legend-row {
+    display: flex;
+    gap: 12px;
+    white-space: nowrap;
+  }
+  &__cross-v,
+  &__cross-h {
+    position: absolute;
+    z-index: 5;
+    pointer-events: none;
+  }
+  &__cross-v {
+    top: 0;
+    bottom: 28px;
+    width: 0;
+    border-left: 1px dashed rgba(255, 255, 255, 0.55);
+  }
+  &__cross-h {
+    left: 0;
+    right: 56px;
+    height: 0;
+    border-top: 1px dashed rgba(255, 255, 255, 0.55);
+  }
+  &__cross-price {
+    position: absolute;
+    right: 8px;
+    z-index: 6;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: #8c8c8c;
+    color: #000;
+    font-size: 20px;
+    line-height: 26px;
+    transform: translateY(-50%);
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  &__cross-time {
+    position: absolute;
+    bottom: 4px;
+    z-index: 6;
+    padding: 0 8px;
+    border-radius: 6px;
+    background: #8c8c8c;
+    color: #000;
+    font-size: 20px;
+    line-height: 28px;
+    transform: translateX(-50%);
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  &__tip {
+    position: absolute;
+    z-index: 8;
+    min-width: 224px;
+    padding: 12px 16px;
+    border-radius: 16px;
+    background: rgba(28, 28, 28, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.18);
+    backdrop-filter: blur(8px);
+    color: #f2f2f2;
+    font-size: 22px;
+    line-height: 36px;
+    pointer-events: none;
+  }
+  &__tip-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    span {
+      opacity: 0.65;
+    }
     b {
       font-weight: 500;
+      font-variant-numeric: tabular-nums;
     }
+  }
+  &__latest {
+    position: absolute;
+    right: 72px;
+    bottom: 16px;
+    z-index: 7;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    padding: 0;
+    border: 0;
+    border-radius: 28px;
+    background: rgba(30, 30, 30, 0.92);
+    color: #eee;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+    svg {
+      width: 28px;
+      height: 28px;
+    }
+  }
+  &__sub {
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    touch-action: pan-y;
+  }
+  &__sub-chart {
+    width: 100%;
+    height: 152px;
+    :deep(a#tv-attr-logo),
+    :deep(a[href*='tradingview.com']) {
+      display: none !important;
+    }
+  }
+  &__sub-legend {
+    min-height: 44px;
+    padding: 4px 16px 12px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 16px;
+    line-height: 28px;
+    color: #bbbbbb;
+    span + span {
+      margin-left: 12px;
+    }
+  }
+  &__studies {
+    display: flex;
+    align-items: center;
+    gap: 32px;
+    height: 68px;
+    padding: 0 32px;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--border);
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+  &__study {
+    flex-shrink: 0;
+    font-size: 20px;
+    line-height: 68px;
+    color: var(--text-tertiary);
+    &.is-active {
+      color: var(--text-primary);
+    }
+  }
+  &__study-split {
+    flex-shrink: 0;
+    width: 1px;
+    height: 24px;
+    background: var(--border);
   }
   &__mask {
     position: absolute;

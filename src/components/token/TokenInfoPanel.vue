@@ -1,11 +1,7 @@
 <template>
   <section class="info-tab">
-    <!-- Token header (Flutter TokenDetailInfoTab) -->
     <div class="info-head">
-      <div class="info-head__avatar">
-        <img class="info-head__logo" :src="logo || placeholder" alt="" @error="onLogoError" />
-        <img v-if="chainLogo" class="info-head__chain" :src="chainLogo" alt="" />
-      </div>
+      <img class="info-head__logo" :src="logo || placeholder" alt="" @error="onLogoError" />
       <div class="info-head__meta">
         <div class="info-head__symbol">{{ (token && token.symbol) || '--' }}</div>
         <div class="info-head__name">{{ (token && token.name) || '--' }}</div>
@@ -13,111 +9,97 @@
       </div>
     </div>
 
-    <!-- Contract address & chain -->
-    <div class="info-meta-grid">
-      <div class="info-meta-item" @click="copyAddr(address)">
-        <span class="info-meta-item__label">{{ isEn ? 'Contract Address' : '合约地址' }}</span>
-        <span class="info-meta-item__val is-copy">
-          {{ shortAddr }}
-          <img class="info-meta-item__copy" :src="copyIcon" alt="" />
+    <div class="info-meta">
+      <div class="info-meta__col" @click="copyAddr(address)">
+        <div class="info-meta__label">{{ $t('trade.infoAddress') }}</div>
+        <div class="info-meta__val">
+          <span>{{ shortAddr }}</span>
+          <img class="info-meta__copy" :src="copyIcon" alt="" />
+        </div>
+      </div>
+      <div class="info-meta__col">
+        <div class="info-meta__label">{{ $t('trade.infoCreatedAt') }}</div>
+        <div class="info-meta__val">{{ createdText }}</div>
+      </div>
+    </div>
+
+    <template v-if="descriptionText">
+      <div class="info-section-title">{{ $t('trade.infoAiTitle') }}</div>
+      <div class="info-ai">
+        <p class="info-ai__text" :class="{ 'is-clamped': !descExpanded }">{{ descriptionText }}</p>
+        <span v-if="descriptionText.length > 72" class="info-ai__toggle" @click="descExpanded = !descExpanded">
+          {{ descExpanded ? $t('trade.collapse') : $t('trade.expand') }}
         </span>
       </div>
-      <div class="info-meta-item">
-        <span class="info-meta-item__label">{{ isEn ? 'Network' : '所属链' }}</span>
-        <span class="info-meta-item__val">{{ chainText }}</span>
-      </div>
-    </div>
+      <p class="info-ai__hint">{{ $t('trade.infoAiDisclaimer') }}</p>
+    </template>
 
-    <!-- 4-window trade analytics (Flutter _TradeWindowRow + _TradeBarsBlock) -->
-    <div class="info-section">
-      <h3 class="info-section__title">{{ isEn ? 'Trading Data' : '交易数据' }}</h3>
-      <div class="win-chips">
-        <div
-          v-for="w in windowChips"
-          :key="w.key"
-          class="win-chip"
-          :class="{ 'is-active': w.key === activeWindow }"
-          @click="activeWindow = w.key"
-        >
-          <span class="win-chip__label">{{ w.label }}</span>
-          <span class="win-chip__val" :class="w.trend">{{ w.change }}</span>
-        </div>
-      </div>
-
-      <div class="ratio-card">
-        <div class="ratio-block">
-          <div class="ratio-block__head">
-            <span>{{ isEn ? 'Volume' : '成交额' }}</span>
-            <b>{{ windowInfo.volume }}</b>
-          </div>
-          <div class="ratio-bar">
-            <i v-if="windowInfo.hasSplit" class="ratio-bar__buy" :style="{ width: windowInfo.buyVolRatio + '%' }" />
-            <i v-if="windowInfo.hasSplit" class="ratio-bar__sell" />
-            <i v-else class="ratio-bar__empty" />
-          </div>
-          <div class="ratio-block__foot">
-            <span class="up">{{ isEn ? 'Buy' : '买入' }} {{ windowInfo.hasSplit ? windowInfo.buyVolume : '--' }}</span>
-            <span class="down">{{ isEn ? 'Sell' : '卖出' }} {{ windowInfo.hasSplit ? windowInfo.sellVolume : '--' }}</span>
-          </div>
-        </div>
-
-        <div class="ratio-block">
-          <div class="ratio-block__head">
-            <span>{{ isEn ? 'Transactions' : '交易笔数' }}</span>
-            <b>{{ windowInfo.txCount }}</b>
-          </div>
-          <div class="ratio-bar">
-            <i v-if="windowInfo.hasCountSplit" class="ratio-bar__buy" :style="{ width: windowInfo.buyCountRatio + '%' }" />
-            <i v-if="windowInfo.hasCountSplit" class="ratio-bar__sell" />
-            <i v-else class="ratio-bar__empty" />
-          </div>
-          <div class="ratio-block__foot">
-            <span class="up">{{ isEn ? 'Buy' : '买入' }} {{ windowInfo.hasCountSplit ? windowInfo.buyCount : '--' }}</span>
-            <span class="down">{{ isEn ? 'Sell' : '卖出' }} {{ windowInfo.hasCountSplit ? windowInfo.sellCount : '--' }}</span>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Market metrics (Flutter _MarketRow list) -->
-    <div class="info-section">
-      <h3 class="info-section__title">{{ isEn ? 'Market Info' : '基础信息' }}</h3>
-      <div class="info-card">
-        <div v-for="row in marketRows" :key="row.label" class="info-row" @click="row.copy && copyAddr(row.copy)">
-          <span class="info-row__label">{{ row.label }}</span>
-          <span class="info-row__val" :class="{ 'is-copy': !!row.copy }">
-            {{ row.value }}
-            <img v-if="row.copy" class="info-meta-item__copy" :src="copyIcon" alt="" />
-          </span>
-        </div>
-      </div>
-    </div>
-
-    <!-- Description / AI narrative -->
-    <div v-if="descriptionText" class="info-section">
-      <h3 class="info-section__title">{{ isEn ? 'About' : '项目简介' }}</h3>
-      <div class="info-card info-desc">
-        <p class="info-desc__text" :class="{ 'is-clamped': !descExpanded }">{{ descriptionText }}</p>
-        <span v-if="descriptionText.length > 96" class="info-desc__toggle" @click="descExpanded = !descExpanded">
-          {{ descExpanded ? (isEn ? 'Collapse' : '收起') : (isEn ? 'Expand' : '展开') }}
-        </span>
-      </div>
-    </div>
-
-    <!-- Social links -->
-    <div v-if="socialLinks.length" class="info-section">
-      <h3 class="info-section__title">{{ $t('trade.socials') }}</h3>
+    <template v-if="socialLinks.length">
+      <div class="info-section-title">{{ $t('trade.infoSocialTitle') }}</div>
       <div class="info-socials">
         <a
           v-for="s in socialLinks"
           :key="s.key"
-          class="info-socials__chip"
+          class="info-socials__icon"
           :href="s.url"
           target="_blank"
           rel="noopener noreferrer"
+          :aria-label="s.label"
         >
-          {{ s.label }}
+          <span>{{ s.mark }}</span>
         </a>
+      </div>
+    </template>
+
+    <div class="info-section-title">{{ $t('trade.infoTradeTitle') }}</div>
+    <div class="win-chips">
+      <button
+        v-for="w in windowChips"
+        :key="w.key"
+        type="button"
+        class="win-chip"
+        :class="{ 'is-active': w.key === activeWindow }"
+        @click="activeWindow = w.key"
+      >
+        <span class="win-chip__label">{{ w.label }}</span>
+        <span class="win-chip__val" :class="w.trend">{{ w.change }}</span>
+      </button>
+    </div>
+
+    <div class="ratio-block">
+      <div class="ratio-block__title">{{ $t('trade.infoTotalVolume') }}&nbsp;&nbsp;{{ windowInfo.volume }}</div>
+      <div class="ratio-bar">
+        <i v-if="windowInfo.hasSplit" class="ratio-bar__buy" :style="{ width: windowInfo.buyVolRatio + '%' }" />
+        <i v-if="windowInfo.hasSplit" class="ratio-bar__sell" />
+        <i v-else class="ratio-bar__empty" />
+      </div>
+      <div class="ratio-block__foot">
+        <span class="up">{{ $t('trade.infoBuy') }} {{ windowInfo.hasSplit ? windowInfo.buyVolume : '--' }}</span>
+        <span class="down">{{ $t('trade.infoSell') }} {{ windowInfo.hasSplit ? windowInfo.sellVolume : '--' }}</span>
+      </div>
+    </div>
+
+    <div class="ratio-block">
+      <div class="ratio-block__title">{{ $t('trade.infoTradeCount') }}&nbsp;&nbsp;{{ windowInfo.txCount }}</div>
+      <div class="ratio-bar">
+        <i v-if="windowInfo.hasCountSplit" class="ratio-bar__buy" :style="{ width: windowInfo.buyCountRatio + '%' }" />
+        <i v-if="windowInfo.hasCountSplit" class="ratio-bar__sell" />
+        <i v-else class="ratio-bar__empty" />
+      </div>
+      <div class="ratio-block__foot">
+        <span class="up">{{ $t('trade.infoBuy') }} {{ windowInfo.hasCountSplit ? windowInfo.buyCount : '--' }}</span>
+        <span class="down">{{ $t('trade.infoSell') }} {{ windowInfo.hasCountSplit ? windowInfo.sellCount : '--' }}</span>
+      </div>
+    </div>
+
+    <div class="info-section-title">{{ $t('trade.infoMarketTitle') }}</div>
+    <div class="info-market">
+      <div v-for="row in marketRows" :key="row.label" class="info-row" @click="row.copy && copyAddr(row.copy)">
+        <span class="info-row__label" :class="{ 'is-under': row.underline }">{{ row.label }}</span>
+        <span class="info-row__val">
+          {{ row.value }}
+          <img v-if="row.copy" class="info-meta__copy" :src="copyIcon" alt="" />
+        </span>
       </div>
     </div>
   </section>
@@ -127,9 +109,8 @@
 import { showToast } from 'vant'
 import copyIcon from '@/assets/images/home/copy.svg'
 import placeholder from '@/assets/images/home/token_placeholder_dark.svg'
-import { chainIcon, chainLabel } from '@/utils/chain'
 import { copyText } from '@/utils/clipboard'
-import { formatAmount, formatSignedPercent, shortAddress, trendOf } from '@/utils/format'
+import { formatAmount, formatSignedPercent } from '@/utils/format'
 import { windowSlot } from '@/utils/tokenRealtime'
 
 const has = (v) => v !== null && v !== undefined && v !== ''
@@ -150,6 +131,12 @@ function formatCreatedAt(raw) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
+function starAddr(addr) {
+  const a = String(addr || '')
+  if (a.length <= 10) return a || '--'
+  return `${a.slice(0, 4)}***${a.slice(-4)}`
+}
+
 export default {
   name: 'TokenInfoPanel',
   props: {
@@ -167,23 +154,18 @@ export default {
     }
   },
   computed: {
-    isEn() {
-      return this.$i18n.locale === 'en'
-    },
     logo() {
       return this.logoBroken ? '' : this.token && (this.token.logo || this.token.logo_url)
-    },
-    chainLogo() {
-      return chainIcon(this.chain)
-    },
-    chainText() {
-      return chainLabel(this.chain)
     },
     protocolText() {
       return String((this.token && this.token.protocol) || '').trim()
     },
     shortAddr() {
-      return shortAddress(this.address, 6, 4)
+      return starAddr(this.address)
+    },
+    createdText() {
+      const t = this.token || {}
+      return formatCreatedAt(t.created_at || t.open_timestamp)
     },
     windowChips() {
       const windows = (this.token && this.token.windows) || {}
@@ -191,11 +173,12 @@ export default {
         const slot = windowSlot(windows, item.key)
         const raw =
           slot.price_change ?? (item.key === '24h' ? this.token && this.token.price_change_24h : undefined)
+        const n = Number(String(raw ?? '').replace('%', ''))
         return {
           key: item.key,
           label: item.label,
           change: formatSignedPercent(raw),
-          trend: trendOf(raw)
+          trend: !Number.isFinite(n) || n === 0 ? 'flat' : n > 0 ? 'up' : 'down'
         }
       })
     },
@@ -230,32 +213,28 @@ export default {
     },
     marketRows() {
       const t = this.token || {}
+      const circulating = t.circulating_supply ?? t.total_supply
+      const maxSupply = t.max_supply ?? t.total_supply
+      const fdv = t.fdv ?? t.market_cap
       const rows = [
-        { label: this.isEn ? 'Market Cap' : '市值', value: has(t.market_cap) ? formatAmount(t.market_cap) : '--' },
-        { label: this.$t('trade.fdv'), value: has(t.fdv ?? t.market_cap) ? formatAmount(t.fdv ?? t.market_cap) : '--' },
-        { label: this.$t('trade.liquidity'), value: has(t.liquidity) ? formatAmount(t.liquidity) : '--' },
-        { label: this.isEn ? '24h Volume' : '24H 成交额', value: has(t.volume_24h) ? formatAmount(t.volume_24h) : '--' },
-        { label: this.isEn ? 'Holders' : '持有人', value: has(t.holder_count) ? formatCount(t.holder_count) : '--' },
+        { label: this.$t('trade.infoLiquidity'), value: has(t.liquidity) ? formatAmount(t.liquidity) : '--' },
+        { label: this.$t('trade.infoHolders'), value: has(t.holder_count) ? formatCount(t.holder_count) : '--' },
+        { label: this.$t('trade.mcap'), value: has(t.market_cap) ? formatAmount(t.market_cap) : '--' },
+        { label: this.$t('trade.infoFdv'), value: has(fdv) ? formatAmount(fdv) : '--', underline: true },
         {
-          label: this.isEn ? 'Circulating Supply' : '流通供应量',
-          value: has(t.circulating_supply ?? t.total_supply) ? formatAmount(t.circulating_supply ?? t.total_supply, { prefix: '' }) : '--'
+          label: this.$t('trade.infoCreator'),
+          value: t.creator_address || t.deployer_address ? starAddr(t.creator_address || t.deployer_address) : '--',
+          copy: t.creator_address || t.deployer_address || ''
         },
         {
-          label: this.$t('trade.totalSupply'),
-          value: has(t.total_supply) ? formatAmount(t.total_supply, { prefix: '' }) : '--'
+          label: this.$t('trade.infoCirculating'),
+          value: has(circulating) ? formatAmount(circulating, { prefix: '' }) : '--'
         },
         {
-          label: this.isEn ? 'Created At' : '创建时间',
-          value: formatCreatedAt(t.created_at || t.open_timestamp)
+          label: this.$t('trade.infoMaxSupply'),
+          value: has(maxSupply) ? formatAmount(maxSupply, { prefix: '' }) : '--'
         }
       ]
-      if (t.creator_address) {
-        rows.push({
-          label: this.isEn ? 'Creator' : '创建者地址',
-          value: shortAddress(t.creator_address, 6, 4),
-          copy: t.creator_address
-        })
-      }
       return rows
     },
     descriptionText() {
@@ -265,10 +244,10 @@ export default {
     socialLinks() {
       const t = this.token || {}
       return [
-        { key: 'website', label: this.isEn ? 'Website' : '官网', url: t.website_url },
-        { key: 'twitter', label: 'Twitter / X', url: t.twitter_url },
-        { key: 'telegram', label: 'Telegram', url: t.telegram_url },
-        { key: 'discord', label: 'Discord', url: t.discord_url }
+        { key: 'website', label: 'Website', mark: 'W', url: t.website_url },
+        { key: 'twitter', label: 'X', mark: 'X', url: t.twitter_url },
+        { key: 'telegram', label: 'Telegram', mark: 'T', url: t.telegram_url },
+        { key: 'discord', label: 'Discord', mark: 'D', url: t.discord_url }
       ].filter((item) => item.url && /^https?:\/\//i.test(item.url))
     }
   },
@@ -293,36 +272,21 @@ export default {
 
 <style lang="scss" scoped>
 .info-tab {
-  padding: 28px 32px 40px;
+  padding: 32px 0 48px;
 }
 
 .info-head {
   display: flex;
   align-items: center;
   gap: 24px;
-  margin-bottom: 28px;
-  &__avatar {
-    position: relative;
-    width: 96px;
-    height: 96px;
-    flex-shrink: 0;
-  }
+  padding: 0 32px;
   &__logo {
     width: 96px;
     height: 96px;
     border-radius: 50%;
     object-fit: cover;
     background: var(--bg-card);
-  }
-  &__chain {
-    position: absolute;
-    right: -2px;
-    bottom: -2px;
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    border: 3px solid var(--bg);
-    background: var(--bg);
+    flex-shrink: 0;
   }
   &__meta {
     min-width: 0;
@@ -335,81 +299,129 @@ export default {
     line-height: 42px;
   }
   &__name {
+    margin-top: 8px;
     font-size: 24px;
+    line-height: 32px;
     color: var(--text-tertiary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    margin-top: 4px;
   }
   &__protocol {
     display: inline-block;
-    margin-top: 10px;
+    margin-top: 12px;
     padding: 4px 12px;
     border-radius: 8px;
-    background: rgba(3, 195, 118, 0.12);
+    background: rgba(3, 195, 118, 0.1);
     color: var(--accent);
     font-size: 20px;
     font-weight: 500;
   }
 }
 
-.info-meta-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 24px;
-  padding: 24px;
-  border-radius: 20px;
-  background: var(--bg-card);
-  margin-bottom: 28px;
-}
-
-.info-meta-item {
+.info-meta {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  gap: 80px;
+  padding: 32px 32px 0;
+  &__col {
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
+  }
   &__label {
-    font-size: 22px;
+    font-size: 24px;
+    line-height: 32px;
     color: var(--text-tertiary);
   }
   &__val {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 16px;
     font-size: 24px;
+    line-height: 32px;
     color: var(--text-primary);
-    font-weight: 500;
-    &.is-copy {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      cursor: pointer;
-    }
   }
   &__copy {
-    width: 24px;
-    height: 24px;
+    width: 28px;
+    height: 28px;
     opacity: 0.72;
+    flex-shrink: 0;
   }
 }
 
-.info-section {
-  margin-bottom: 28px;
-  &__title {
-    font-size: 28px;
-    font-weight: 600;
+.info-section-title {
+  height: 72px;
+  padding: 8px 32px;
+  display: flex;
+  align-items: center;
+  margin-top: 24px;
+  font-size: 28px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.info-ai {
+  margin: 0 32px;
+  padding: 32px;
+  border-radius: 24px;
+  background: var(--bg-card);
+  &__text {
+    margin: 0;
+    font-size: 24px;
+    line-height: 32px;
     color: var(--text-primary);
-    margin: 0 0 18px;
+    &.is-clamped {
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+  }
+  &__toggle {
+    display: inline-block;
+    margin-top: 8px;
+    font-size: 24px;
+    color: var(--accent);
+    cursor: pointer;
+  }
+  &__hint {
+    margin: 12px 32px 0;
+    font-size: 20px;
+    line-height: 28px;
+    color: var(--text-tertiary);
+  }
+}
+
+.info-socials {
+  display: flex;
+  gap: 16px;
+  padding: 4px 32px;
+  &__icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: var(--bg-card);
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    font-size: 22px;
+    font-weight: 600;
   }
 }
 
 .win-chips {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 14px;
-  margin-bottom: 20px;
+  display: flex;
+  gap: 16px;
+  padding: 0 32px;
 }
 
 .win-chip {
-  padding: 18px 8px;
-  border-radius: 20px;
+  flex: 1;
+  padding: 24px 8px;
+  border-radius: 32px;
   background: var(--bg-card);
   border: 2px solid transparent;
   text-align: center;
@@ -419,17 +431,18 @@ export default {
   }
   &__label {
     display: block;
-    font-size: 22px;
+    font-size: 24px;
+    line-height: 32px;
     color: var(--text-primary);
   }
   &__val {
     display: block;
-    margin-top: 6px;
-    font-size: 22px;
-    font-weight: 500;
+    margin-top: 8px;
+    font-size: 24px;
+    line-height: 32px;
     font-variant-numeric: tabular-nums;
     &.up {
-      color: var(--up);
+      color: var(--accent);
     }
     &.down {
       color: var(--down);
@@ -440,36 +453,22 @@ export default {
   }
 }
 
-.ratio-card {
-  padding: 24px;
-  border-radius: 20px;
-  background: var(--bg-card);
-  display: flex;
-  flex-direction: column;
-  gap: 28px;
-}
-
 .ratio-block {
-  &__head {
-    display: flex;
-    align-items: center;
-    gap: 12px;
+  padding: 40px 32px;
+  &__title {
     font-size: 24px;
-    color: var(--text-secondary);
-    b {
-      color: var(--text-primary);
-      font-weight: 600;
-      font-variant-numeric: tabular-nums;
-    }
+    line-height: 32px;
+    color: var(--text-primary);
   }
   &__foot {
     display: flex;
     justify-content: space-between;
-    font-size: 22px;
-    margin-top: 12px;
+    margin-top: 24px;
+    font-size: 24px;
+    line-height: 32px;
     font-variant-numeric: tabular-nums;
     .up {
-      color: var(--up);
+      color: var(--accent);
     }
     .down {
       color: var(--down);
@@ -481,89 +480,49 @@ export default {
   display: flex;
   height: 12px;
   gap: 4px;
-  margin-top: 14px;
-  border-radius: 6px;
-  overflow: hidden;
+  margin-top: 24px;
   &__buy {
-    background: var(--up);
-    border-radius: 6px 0 0 6px;
+    background: var(--accent);
+    border-radius: 2px 0 0 2px;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
   }
   &__sell {
     flex: 1;
     background: var(--down);
-    border-radius: 0 6px 6px 0;
+    border-radius: 0 2px 2px 0;
+    clip-path: polygon(4px 0, 100% 0, 100% 100%, 0 100%);
   }
   &__empty {
     flex: 1;
-    background: var(--bg-surface);
+    background: var(--bg-elevated, var(--bg-card));
+    border-radius: 2px;
   }
 }
 
-.info-card {
-  padding: 8px 24px;
-  border-radius: 20px;
-  background: var(--bg-card);
+.info-market {
+  padding: 0 32px;
 }
 
 .info-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 20px 0;
-  border-bottom: 1px solid var(--border);
+  padding: 0 0 32px;
   font-size: 24px;
-  &:last-child {
-    border-bottom: none;
-  }
+  line-height: 32px;
   &__label {
     color: var(--text-tertiary);
+    &.is-under {
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
   }
   &__val {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     color: var(--text-primary);
     font-variant-numeric: tabular-nums;
-    &.is-copy {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      cursor: pointer;
-    }
-  }
-}
-
-.info-desc {
-  padding: 24px;
-  &__text {
-    margin: 0;
-    font-size: 24px;
-    line-height: 38px;
-    color: var(--text-secondary);
-    &.is-clamped {
-      display: -webkit-box;
-      -webkit-line-clamp: 3;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-    }
-  }
-  &__toggle {
-    display: inline-block;
-    margin-top: 12px;
-    font-size: 24px;
-    color: var(--accent);
-    cursor: pointer;
-  }
-}
-
-.info-socials {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  &__chip {
-    padding: 14px 24px;
-    border-radius: 999px;
-    background: var(--bg-card);
-    color: var(--text-primary);
-    font-size: 24px;
-    text-decoration: none;
   }
 }
 </style>

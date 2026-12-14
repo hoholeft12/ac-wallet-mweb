@@ -51,6 +51,7 @@ import {
   readPendingMnemonic,
   readPendingWalletMeta
 } from '@/utils/mnemonicStore'
+import { takeLoginRedirect } from '@/utils/loginRedirect'
 
 export default {
   name: 'MnemonicVerify',
@@ -84,7 +85,7 @@ export default {
           ? 'Recovery phrase is no longer available (it can be exported only once)'
           : '助记词已失效（只能导出一次，刷新或离开页面后无法再显示）'
       )
-      this.$router.replace('/assets')
+      this.$router.replace(takeLoginRedirect('/assets'))
       return
     }
     this.buildSlots()
@@ -124,7 +125,7 @@ export default {
       try {
         markMnemonicBackupDone(readPendingWalletMeta().groupId)
         showToast(this.isEn ? 'Backup verified' : '备份验证成功')
-        this.$router.replace('/assets')
+        this.$router.replace(takeLoginRedirect('/assets'))
       } finally {
         this.submitting = false
       }

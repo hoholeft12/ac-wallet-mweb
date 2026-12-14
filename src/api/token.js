@@ -55,3 +55,7 @@ export const removeTokenFavorite = (chain, address, config = {}) =>
 /** 强制刷新安全检测（无需登录），不缓存，返回 security 对象 */
 export const forceUpdateTokenSecurity = (chain, address, config = {}) =>
   request({ url: `${tokenPath(chain, address)}/security/force-update`, method: 'GET', ...config })
+
+/** 当前用户在该代币上的持仓分析（需登录）。params: { chain, trader_address, token_address } */
+export const getTraderPosition = (params, config = {}) =>
+  request({ url: '/trader', method: 'GET', params, ...config })

@@ -38,7 +38,7 @@
         </div>
 
         <div class="field field--select" @click="modeSheet = true">
-          <span>{{ orderMode === 'limit' ? (isEn ? 'Limit Order' : '限价单') : (isEn ? 'Market Order' : '市价单') }}</span>
+          <span>{{ modeLabel }}</span>
           <i class="field__caret" />
         </div>
 
@@ -71,7 +71,18 @@
           <span class="field__suffix">{{ inSymbol }}</span>
         </div>
 
-        <div class="pct">
+        <div v-if="orderMode === 'oneClick'" class="pct">
+          <span
+            v-for="(slot, i) in oneClickSlots"
+            :key="`${slot}-${i}`"
+            class="pct__chip"
+            :class="{ 'is-active': slotIndex === i }"
+            @click="applySlot(i)"
+          >
+            {{ slot }}
+          </span>
+        </div>
+        <div v-else class="pct">
           <span
             v-for="p in percents"
             :key="p"
@@ -81,6 +92,31 @@
           >
             {{ p === 100 ? (isEn ? 'All' : '全部') : `${p}%` }}
           </span>
+        </div>
+
+        <div v-if="isBuy" class="tpsl">
+          <label class="tpsl__toggle">
+            <input v-model="tpslEnabled" type="checkbox" />
+            <span>{{ isEn ? 'TP/SL' : '止盈止损' }}</span>
+          </label>
+          <div v-if="tpslEnabled" class="tpsl__modes">
+            <span class="tpsl__chip" :class="{ 'is-active': tpslMode === 'doubleOut' }" @click="tpslMode = 'doubleOut'">
+              {{ isEn ? '2x sell half' : '翻倍出本' }}
+            </span>
+            <span class="tpsl__chip" :class="{ 'is-active': tpslMode === 'custom' }" @click="tpslMode = 'custom'">
+              {{ isEn ? 'Custom' : '自定义' }}
+            </span>
+          </div>
+          <div v-if="tpslEnabled && tpslMode === 'custom'" class="tpsl__rules">
+            <div v-for="(rule, i) in tpslRules" :key="i" class="tpsl__rule">
+              <span class="tpsl__chip" :class="{ 'is-active': rule.kind === 'tp' }" @click="rule.kind = 'tp'">{{ isEn ? 'TP' : '止盈' }}</span>
+              <span class="tpsl__chip" :class="{ 'is-active': rule.kind === 'sl' }" @click="rule.kind = 'sl'">{{ isEn ? 'SL' : '止损' }}</span>
+              <input v-model="rule.trigger" class="tpsl__input" type="text" inputmode="decimal" :placeholder="isEn ? 'Trigger %' : '触发 %'" />
+              <input v-model="rule.sell" class="tpsl__input" type="text" inputmode="decimal" :placeholder="isEn ? 'Sell %' : '卖出 %'" />
+              <span class="tpsl__remove" @click="tpslRules.splice(i, 1)">×</span>
+            </div>
+            <span class="tpsl__add" @click="tpslRules.push({ kind: 'tp', trigger: '', sell: '' })">{{ isEn ? 'Add rule' : '添加规则' }}</span>
+          </div>
         </div>
 
         <div class="kv">
@@ -99,10 +135,12 @@
           @click="submit()"
         >
           <van-loading v-if="submitting" size="18" color="#fff" />
+          <template v-else-if="!loggedIn">{{ $t('trade.loginAction') }}</template>
           <template v-else>{{ isBuy ? $t('trade.buy') : $t('trade.sell') }} {{ token.symbol || '' }}</template>
         </button>
 
         <div class="preset" @click="presetOpen = true">
+          <span class="preset__chip">{{ presetName || 'P1' }}</span>
           <span class="preset__chip">{{ isEn ? 'Slippage' : '滑点' }} {{ slippageText }}</span>
           <span class="preset__chip">{{ isEn ? 'Fee' : '费率' }} {{ feeText }}</span>
           <span v-if="gasText" class="preset__chip">Gas {{ gasText }}</span>
@@ -195,6 +233,7 @@ import SecurityPasswordSheet from '@/components/common/SecurityPasswordSheet.vue
 import { getTokenDetail, getTokenTransactions } from '@/api/token'
 import { createTradeOrder, getBalances, getGasPrice, getNativeCoinInfo, getTradeQuote, ORDER_TYPE } from '@/api/trade'
 import { getToken } from '@/utils/request'
+import { goLogin } from '@/utils/loginRedirect'
 import { chainIcon } from '@/utils/chain'
 import { formatAmount, formatPrice, formatSignedPercent, trendOf } from '@/utils/format'
 import { priceTopicOf, transactionTopicOf, windowSlot } from '@/utils/tokenRealtime'
@@ -202,14 +241,40 @@ import wsClient from '@/utils/ws'
 import {
   DEFAULT_PAIR,
   DEFAULT_SLIPPAGE_BPS,
+  amountExceedsAvailable,
+  amountMeetsMinUnit,
+  balanceOf,
+  buildFollowUpOrders,
+  buyGasBlock,
+  compareDecimal,
   displayAmount,
+  forgetGasReserve,
   fromBaseUnits,
+  gasBlockMessage,
+  gasReserveOf,
+  indexBalances,
+  isSameTradeAsset,
+  isSecurityPasswordFailure,
+  isSecurityStepUp,
+  limitOrderCondition,
+  loadTradeSetting,
   loadWallets,
-  plainDecimal,
+  nativeBalanceOf,
+  oneClickBuySlots,
+  oneClickSellSlots,
+  percentOf,
   platformFeeBps,
   quoteAssetsFor,
+  quoteOutDecimals,
+  recordGasFromError,
+  recordGasReserve,
+  resolveOrderPreset,
   sanitizeAmount,
+  sellSlotPercent,
+  spendableAfterGas,
   toBaseUnits,
+  tpslRulesIssue,
+  visibleSlippageBps,
   walletFor
 } from '@/utils/trade'
 
@@ -221,8 +286,7 @@ const POLL_MS = 10000
 const QUOTE_DEBOUNCE_MS = 500
 const GAS_CHAINS = ['bsc', 'base', 'monad', 'xone', 'xlayer', 'anubis', 'robinhood']
 const PAIR_KEY = 'trade_pair'
-// Limit order trigger (business types.OrderCondition): buy when price <= target, sell when price >= target
-const LIMIT_CONDITION = { BUY: 4 /* LTE */, SELL: 3 /* GTE */ }
+const QUOTE_TTL_MS = 30000
 
 const has = (v) => v !== null && v !== undefined && v !== ''
 const formatCount = (v) => (has(v) ? formatAmount(v, { prefix: '' }) : '--')
@@ -271,16 +335,24 @@ export default {
       natives: [],
       payIndex: 0,
       isBuy: true,
-      orderMode: 'market',
+      orderMode: 'oneClick',
       limitPrice: '',
       amount: '',
       percent: null,
       sellAll: false,
+      slotIndex: 0,
       quote: null,
+      quoteAt: 0,
+      quoteFor: '',
       quoting: false,
       quoteError: '',
       wallets: [],
       balances: null,
+      balancesFailed: false,
+      tradeSetting: null,
+      tpslEnabled: false,
+      tpslMode: 'doubleOut',
+      tpslRules: [{ kind: 'tp', trigger: '', sell: '' }],
       tape: [],
       tapeLoading: false,
       gasGwei: '',
@@ -296,7 +368,8 @@ export default {
       submitting: false,
       quoteSeq: 0,
       quoteTimer: null,
-      pollTimer: null
+      pollTimer: null,
+      loggedIn: !!getToken()
     }
   },
   computed: {
@@ -330,11 +403,31 @@ export default {
     paySymbol() {
       return (this.payAsset && this.payAsset.symbol) || '--'
     },
+    modeLabel() {
+      if (this.orderMode === 'limit') return this.isEn ? 'Limit Order' : '限价单'
+      if (this.orderMode === 'market') return this.isEn ? 'Market Order' : '市价单'
+      return this.isBuy ? (this.isEn ? 'One-click Buy' : '一键买入') : (this.isEn ? 'One-click Sell' : '一键卖出')
+    },
     modeActions() {
       return [
+        {
+          name: this.isBuy ? (this.isEn ? 'One-click Buy' : '一键买入') : (this.isEn ? 'One-click Sell' : '一键卖出'),
+          value: 'oneClick',
+          color: this.orderMode === 'oneClick' ? '#03C376' : undefined
+        },
         { name: this.isEn ? 'Market Order' : '市价单', value: 'market', color: this.orderMode === 'market' ? '#03C376' : undefined },
         { name: this.isEn ? 'Limit Order' : '限价单', value: 'limit', color: this.orderMode === 'limit' ? '#03C376' : undefined }
       ]
+    },
+    oneClickSlots() {
+      if (this.isBuy) return oneClickBuySlots(this.paySymbol, this.tradeSetting && this.tradeSetting.slots)
+      return oneClickSellSlots(this.tradeSetting && this.tradeSetting.sellSlots)
+    },
+    presetName() {
+      return resolveOrderPreset(this.tradeSetting)
+    },
+    quoteInputKey() {
+      return [this.chain, this.address, this.isBuy, this.payAsset && this.payAsset.address, this.amount, this.presetName].join('|')
     },
     payActions() {
       return this.payAssets.map((a, i) => ({ name: a.symbol, color: i === this.payIndex ? '#03C376' : undefined }))
@@ -363,10 +456,12 @@ export default {
       return this.quote && has(this.quote.platform_fee_bps) ? Number(this.quote.platform_fee_bps) : platformFeeBps(this.chain)
     },
     slippageBps() {
+      if (this.tradeSetting && this.tradeSetting.slippageBps > 0) return this.tradeSetting.slippageBps
       if (this.customSlippageBps) return this.customSlippageBps
       return this.quote && has(this.quote.slippage_bps) ? Number(this.quote.slippage_bps) : DEFAULT_SLIPPAGE_BPS
     },
     slippageText() {
+      if (this.tradeSetting && this.tradeSetting.autoSlippage) return this.isEn ? 'Auto' : '自动'
       return `${this.slippageBps / 100}%`
     },
     feeText() {
@@ -390,8 +485,14 @@ export default {
       if (this.orderMode === 'limit') return this.localEstimate
       const q = this.quote
       if (q) {
-        const out = fromBaseUnits(q.estimated_amount_out, Number(q.token_out_decimals))
-        const min = fromBaseUnits(q.amount_out_min, Number(q.token_out_decimals))
+        const decimals = quoteOutDecimals({
+          isBuy: this.isBuy,
+          pairDecimals: this.token.decimals,
+          receiveDecimals: this.payAsset ? this.payAsset.decimals : 0,
+          quoteDecimals: Number(q.token_out_decimals)
+        })
+        const out = fromBaseUnits(q.estimated_amount_out, decimals)
+        const min = fromBaseUnits(q.amount_out_min, decimals)
         return { out: Number(out), min: Number(min), usd: Number(q.usd_amount) }
       }
       return this.localEstimate
@@ -425,11 +526,15 @@ export default {
     },
     availableRaw() {
       if (!this.balances || !this.inAsset) return null
-      const a = this.inAsset
-      const key = String(a.address || '').toLowerCase()
-      if (has(this.balances.byAddress[key])) return this.balances.byAddress[key]
-      if (a.native && has(this.balances.bySymbol[a.symbol])) return this.balances.bySymbol[a.symbol]
-      return '0'
+      return balanceOf(this.balances, this.inAsset)
+    },
+    spendableRaw() {
+      if (this.availableRaw === null) return null
+      if (!(this.isBuy && this.payAsset && this.payAsset.native)) return this.availableRaw
+      const reserve = gasReserveOf(this.chain, this.presetName)
+      if (!reserve) return this.availableRaw
+      const spendable = spendableAfterGas(this.availableRaw, reserve)
+      return compareDecimal(spendable, '0') > 0 ? spendable : this.availableRaw
     },
     availableText() {
       if (!getToken()) return `-- ${this.inSymbol}`
@@ -486,6 +591,7 @@ export default {
   activated() {
     // keep-alive: refresh account / restart poll + WS when returning to Trade tab
     this.offPage = false
+    this.loggedIn = !!getToken()
     this.syncFromRoute()
     this.loadAccount()
     this.startPoll()
@@ -532,7 +638,10 @@ export default {
       this.limitPrice = ''
       this.percent = null
       this.sellAll = false
+      this.slotIndex = 0
       this.quote = null
+      this.quoteAt = 0
+      this.quoteFor = ''
       this.quoteError = ''
       this.tape = []
       this.gasGwei = ''
@@ -690,6 +799,8 @@ export default {
       if (!getToken()) {
         this.wallets = []
         this.balances = null
+        this.balancesFailed = false
+        this.tradeSetting = null
         return
       }
       try {
@@ -697,23 +808,16 @@ export default {
         const [wallets, res] = await Promise.all([loadWallets(), getBalances({ silent: true })])
         this.wallets = wallets
         if (chain !== this.chain) return
+        const from = walletFor(wallets, chain)
+        this.tradeSetting = await loadTradeSetting(chain, from)
         if (res && res.ok && res.data) {
-          // GET /user/balances: { [group_id]: [{ chain, address, assets: [{ address, symbol, amount }] }] }
-          const byAddress = {}
-          const bySymbol = {}
-          Object.values(res.data)
-            .flatMap((group) => (Array.isArray(group) ? group : [group]))
-            .filter((w) => w && String(w.chain || '').toLowerCase() === chain)
-            .flatMap((w) => w.assets || [])
-            .forEach((a) => {
-              const addr = String(a.address || '').toLowerCase()
-              if (addr) byAddress[addr] = a.amount || '0'
-              if (a.symbol) bySymbol[a.symbol] = a.amount || '0'
-            })
-          this.balances = { byAddress, bySymbol }
+          this.balances = indexBalances(res.data, chain, from)
+          this.balancesFailed = false
+        } else {
+          this.balancesFailed = true
         }
       } catch (e) {
-        // ignore
+        this.balancesFailed = true
       }
     },
     setSide(buy) {
@@ -722,22 +826,30 @@ export default {
       this.amount = ''
       this.percent = null
       this.sellAll = false
+      this.slotIndex = 0
       this.quote = null
       this.quoteError = ''
+      if (!buy) this.tpslEnabled = false
     },
     onModeSelect(item) {
       this.orderMode = item.value
       this.modeSheet = false
-      if (this.orderMode === 'limit' && !this.limitPrice && Number(this.currentPrice) > 0) {
-        this.limitPrice = plainDecimal(this.currentPrice)
+      this.amount = ''
+      this.percent = null
+      this.sellAll = false
+      this.slotIndex = 0
+      if (this.orderMode === 'limit') {
+        this.limitPrice = ''
+        this.quote = null
+      } else {
+        this.scheduleQuote()
       }
-      if (this.orderMode === 'market') this.scheduleQuote()
-      else this.quote = null
     },
     onPaySelect(item, index) {
       this.payIndex = index
       this.paySheet = false
       this.percent = null
+      this.slotIndex = 0
       this.quote = null
       this.scheduleQuote()
     },
@@ -746,135 +858,235 @@ export default {
       e.target.value = this.limitPrice
     },
     onAmount(e) {
-      this.amount = sanitizeAmount(e.target.value, Math.min(this.inDecimals, 8))
+      this.amount = sanitizeAmount(e.target.value, this.inDecimals)
       e.target.value = this.amount
       this.percent = null
       this.sellAll = false
+      this.slotIndex = -1
       this.scheduleQuote()
+    },
+    spendBase() {
+      return this.spendableRaw !== null ? this.spendableRaw : this.availableRaw
     },
     applyPercent(p) {
       if (!getToken()) {
-        showToast(this.$t('common.loginFirst'))
+        goLogin(this.$router, this.$route.fullPath)
         return
       }
-      const avail = Number(this.availableRaw)
-      if (!(avail > 0)) {
+      const base = this.spendBase()
+      if (!(compareDecimal(base || '0', '0') > 0)) {
         showToast(this.isEn ? 'Insufficient balance' : '可用余额不足')
         return
       }
       this.percent = p
       this.sellAll = !this.isBuy && p === 100
-      // paying with the native coin: keep the quoted gas_reserve back (falls back to the full balance if nothing is left)
-      const spendable = this.nativeSpendable()
-      const base = spendable !== null ? spendable : this.availableRaw
-      const val = p === 100 ? base : plainDecimal((Number(base) * p) / 100, Math.min(this.inDecimals, 6))
-      this.amount = sanitizeAmount(String(val), Math.min(this.inDecimals, 8))
+      const val = p === 100 ? String(base) : percentOf(base, p, this.inDecimals)
+      this.amount = sanitizeAmount(String(val), this.inDecimals)
+      this.scheduleQuote()
+    },
+    applySlot(index) {
+      if (!getToken()) {
+        goLogin(this.$router, this.$route.fullPath)
+        return
+      }
+      this.slotIndex = index
+      const slot = this.oneClickSlots[index]
+      if (this.isBuy) {
+        this.sellAll = false
+        this.percent = null
+        this.amount = sanitizeAmount(String(slot || ''), this.inDecimals)
+      } else {
+        const pct = sellSlotPercent(slot)
+        const base = this.availableRaw
+        if (!(compareDecimal(base || '0', '0') > 0)) {
+          showToast(this.isEn ? 'Insufficient balance' : '可用余额不足')
+          return
+        }
+        this.percent = pct
+        this.sellAll = pct >= 100
+        this.amount = pct >= 100 ? String(base) : percentOf(base, pct, this.inDecimals)
+      }
       this.scheduleQuote()
     },
     nativeSpendable() {
       if (!this.inAsset || !this.inAsset.native || !has(this.gasReserve) || this.availableRaw === null) return null
-      // floor to 8 decimals so float error never goes above balance − reserve
-      const left = Math.floor((Number(this.availableRaw) - Number(this.gasReserve)) * 1e8) / 1e8
-      return left > 0 ? plainDecimal(left, 8) : null
+      const left = spendableAfterGas(this.availableRaw, this.gasReserve)
+      return compareDecimal(left, '0') > 0 ? left : null
     },
     scheduleQuote() {
       clearTimeout(this.quoteTimer)
       this.quote = null
+      this.quoteAt = 0
+      this.quoteFor = ''
       this.quoteError = ''
       if (this.orderMode === 'limit') return
       if (!getToken() || !(this.amountNum > 0) || !this.inAsset || !this.outAsset) return
+      if (isSameTradeAsset(this.chain, this.inAsset.address, this.outAsset.address)) return
       this.quoteTimer = setTimeout(() => this.fetchQuote(), QUOTE_DEBOUNCE_MS)
     },
     async fetchQuote() {
       const seq = ++this.quoteSeq
       const amountIn = toBaseUnits(this.amount, this.inDecimals)
-      if (!amountIn || amountIn === '0') return
+      if (!amountIn || amountIn === '0') return false
       const payer = walletFor(this.wallets.length ? this.wallets : await loadWallets(), this.chain)
-      if (seq !== this.quoteSeq || !payer || !this.inAsset || !this.outAsset) return
+      if (seq !== this.quoteSeq || !payer || !this.inAsset || !this.outAsset) return false
+      const key = this.quoteInputKey
       this.quoting = true
       try {
-        const res = await getTradeQuote(
-          {
-            chain: this.chain,
-            type: this.isBuy ? ORDER_TYPE.BUY_MARKET : ORDER_TYPE.SELL_MARKET,
-            payer,
-            token_in: this.inAsset.address,
-            token_out: this.outAsset.address,
-            amount_in: amountIn,
-            slippage_bps: this.slippageBps
-          },
-          { silent: true }
-        )
-        if (seq !== this.quoteSeq) return
+        const params = {
+          chain: this.chain,
+          type: this.isBuy ? ORDER_TYPE.BUY_LIMIT : ORDER_TYPE.SELL_LIMIT,
+          payer,
+          token_in: this.inAsset.address,
+          token_out: this.outAsset.address,
+          amount_in: amountIn
+        }
+        if (this.tradeSetting && this.tradeSetting.slippageBps > 0) params.slippage_bps = this.tradeSetting.slippageBps
+        if (this.tradeSetting) params.priority_fee = this.tradeSetting.priorityFee
+        if (this.presetName) params.preset = this.presetName
+        const res = await getTradeQuote(params, { silent: true })
+        if (seq !== this.quoteSeq) return false
         if (res && res.ok && res.data) {
           if (this.inAsset && this.inAsset.native && has(res.data.gas_reserve)) {
             this.gasReserve = res.data.gas_reserve
             // first「全部」before any reserve was known: shrink to balance − gas_reserve and quote again
             const spendable = this.nativeSpendable()
-            if (this.percent === 100 && spendable !== null && this.amountNum > Number(spendable)) {
-              this.amount = sanitizeAmount(spendable, Math.min(this.inDecimals, 8))
+            if (this.percent === 100 && spendable !== null && compareDecimal(this.amount || '0', spendable) > 0) {
+              this.amount = sanitizeAmount(spendable, this.inDecimals)
               this.scheduleQuote()
               return
             }
           }
           this.quote = res.data
+          this.quoteAt = Date.now()
+          this.quoteFor = key
           this.quoteError = ''
-        } else {
-          this.quoteError = (res && res.error && res.error.message) || 'quote failed'
+          if (this.isBuy && res.data.gas_reserve) recordGasReserve(this.chain, res.data.gas_reserve, this.presetName)
+          return true
         }
+        this.quoteError = (res && res.error && res.error.message) || 'quote failed'
+        return false
       } catch (e) {
         const bodyErr = e && e.response && e.response.data && e.response.data.error
         if (seq === this.quoteSeq) this.quoteError = (bodyErr && bodyErr.message) || 'quote failed'
+        return false
       } finally {
         if (seq === this.quoteSeq) this.quoting = false
       }
     },
-    onPresetSaved(preset) {
-      // TradePresetSheet emits { slippage (percent, e.g. 1 = 1%), mev, priorityFee }
-      if (preset && Number(preset.slippage) > 0) this.customSlippageBps = Math.round(Number(preset.slippage) * 100)
+    quoteIsFresh() {
+      return !!(this.quote && this.quoteFor === this.quoteInputKey && Date.now() - this.quoteAt <= QUOTE_TTL_MS)
+    },
+    async onPresetSaved(preset) {
+      if (preset && preset.slippage_bps) this.customSlippageBps = Number(preset.slippage_bps)
+      else if (preset && preset.slippage) this.customSlippageBps = Math.round(Number(preset.slippage) * 100)
+      forgetGasReserve(this.chain)
+      this.gasReserve = ''
+      const from = walletFor(this.wallets, this.chain)
+      this.tradeSetting = await loadTradeSetting(this.chain, from)
       this.scheduleQuote()
     },
     async submit(secAuth = null) {
-      if (!getToken()) {
-        showToast(this.$t('common.loginFirst'))
-        this.$router.push({ path: '/login', query: { redirect: this.$route.fullPath } })
+      if (this.submitting) return
+      this.loggedIn = !!getToken()
+      if (!this.loggedIn) {
+        goLogin(this.$router, this.$route.fullPath)
         return
       }
-      if (!(this.amountNum > 0)) {
-        showToast(this.isEn ? 'Please enter amount' : '请输入数量')
-        return
-      }
-      if (this.orderMode === 'limit' && !(Number(this.limitPrice) > 0)) {
-        showToast(this.isEn ? 'Please enter target price' : '请输入目标价格')
-        return
-      }
-      if (this.availableRaw !== null && this.amountNum > Number(this.availableRaw)) {
-        showToast(this.isEn ? 'Insufficient balance' : '可用余额不足')
-        return
-      }
-      const from = walletFor(this.wallets.length ? this.wallets : await loadWallets(), this.chain)
-      if (!from) {
-        showToast(this.isEn ? 'Wallet not found for this chain' : '未找到当前链钱包')
-        return
-      }
-
-      if (!secAuth) {
-        const sideText = this.isBuy ? this.$t('trade.buy') : this.$t('trade.sell')
-        const modeText = this.orderMode === 'limit' ? (this.isEn ? 'Limit' : '限价') : (this.isEn ? 'Market' : '市价')
-        try {
-          await showConfirmDialog({
-            title: `${modeText}${sideText} ${this.token.symbol}`,
-            message: `${this.isEn ? 'Pay' : '支付'} ${this.amount} ${this.inSymbol}\n${this.isEn ? 'Est. Receive' : '预计得到'} ${this.estimateText}`,
-            confirmButtonText: this.$t('common.confirm'),
-            cancelButtonText: this.$t('common.cancel')
-          })
-        } catch (e) {
+      this.submitting = true
+      try {
+        if (!(this.amountNum > 0) || compareDecimal(this.amount || '0', '0') <= 0) {
+          showToast(this.isEn ? 'Please enter amount' : '请输入数量')
           return
         }
-      }
+        if (!amountMeetsMinUnit(this.amount, this.inDecimals)) {
+          showToast(this.isEn ? 'Amount is below the minimum unit' : '数量低于最小精度')
+          return
+        }
+        if (this.orderMode === 'limit' && !(compareDecimal(this.limitPrice || '0', '0') > 0)) {
+          showToast(this.isEn ? 'Please enter target price' : '请输入目标价格')
+          return
+        }
+        if (!this.inAsset || !this.outAsset || isSameTradeAsset(this.chain, this.inAsset.address, this.outAsset.address)) {
+          showToast(this.isEn ? 'Cannot trade the same asset' : '支付币与收到币不能相同')
+          return
+        }
+        if (this.tpslEnabled && this.isBuy && this.tpslMode === 'custom') {
+          const issue = tpslRulesIssue(this.tpslRules)
+          if (issue) {
+            showToast(this.isEn ? 'Check take-profit / stop-loss rules' : '请检查止盈止损规则')
+            return
+          }
+        }
+        if (this.balances === null || this.balancesFailed) {
+          await this.loadAccount()
+        }
+        if (this.balances === null) {
+          showToast(this.isEn ? 'Balance unavailable, please retry' : '余额暂不可用，请重试')
+          return
+        }
+        const available = this.isBuy && this.payAsset && this.payAsset.native && gasReserveOf(this.chain, this.presetName)
+          ? spendableAfterGas(this.availableRaw || '0', gasReserveOf(this.chain, this.presetName))
+          : (this.availableRaw || '0')
+        const compareAgainst = this.isBuy && this.payAsset && this.payAsset.native ? available : (this.availableRaw || '0')
+        if (amountExceedsAvailable(this.amount, compareAgainst, this.inDecimals)) {
+          showToast(this.isEn ? 'Insufficient balance' : '可用余额不足')
+          return
+        }
+        const from = walletFor(this.wallets.length ? this.wallets : await loadWallets(), this.chain)
+        if (!from) {
+          showToast(this.isEn ? 'Wallet not found for this chain' : '未找到当前链钱包')
+          return
+        }
+        if (this.orderMode !== 'limit') {
+          if (this.quoting) {
+            showToast(this.isEn ? 'Quoting, please wait' : '询价中，请稍候')
+            return
+          }
+          if (!this.quoteIsFresh()) {
+            const ok = await this.fetchQuote()
+            if (!ok || !this.quoteIsFresh()) {
+              showToast(this.isEn ? 'Quote expired, please retry' : '报价已失效，请重试')
+              return
+            }
+          }
+        }
+        if (this.isBuy) {
+          const blocked = buyGasBlock({
+            payIsNative: !!(this.payAsset && this.payAsset.native),
+            inputAmount: this.amount,
+            nativeBalance: nativeBalanceOf(this.balances, this.payAssets, this.chain),
+            gasReserve: gasReserveOf(this.chain, this.presetName),
+            nativeSymbol: (this.payAssets.find((a) => a.native) || {}).symbol || ''
+          })
+          if (blocked) {
+            showToast(gasBlockMessage(blocked, this.isEn))
+            return
+          }
+        }
 
-      const type =
-        this.orderMode === 'limit'
+        if (!secAuth) {
+          const sideText = this.isBuy ? this.$t('trade.buy') : this.$t('trade.sell')
+          const modeText =
+            this.orderMode === 'limit'
+              ? (this.isEn ? 'Limit' : '限价')
+              : this.orderMode === 'oneClick'
+                ? (this.isEn ? 'One-click' : '一键')
+                : (this.isEn ? 'Market' : '市价')
+          try {
+            await showConfirmDialog({
+              title: `${modeText}${sideText} ${this.token.symbol}`,
+              message: `${this.isEn ? 'Pay' : '支付'} ${this.amount} ${this.inSymbol}\n${this.isEn ? 'Est. Receive' : '预计得到'} ${this.estimateText}`,
+              confirmButtonText: this.$t('common.confirm'),
+              cancelButtonText: this.$t('common.cancel')
+            })
+          } catch (e) {
+            return
+          }
+        }
+
+        const isLimit = this.orderMode === 'limit'
+        const type = isLimit
           ? this.isBuy
             ? ORDER_TYPE.BUY_LIMIT
             : ORDER_TYPE.SELL_LIMIT
@@ -882,59 +1094,76 @@ export default {
             ? ORDER_TYPE.BUY_MARKET
             : ORDER_TYPE.SELL_MARKET
 
-      // POST /v2/trade/order (business entries.CreateOrderV2): readable input_amount; no slippage_bps so the preset /
-      // auto slippage applies (same as TradeQuickSheet); limit orders need `condition`, market orders must not send it
-      const payload = {
-        chain: this.chain,
-        type,
-        from,
-        input_mint: this.inAsset.address,
-        output_mint: this.outAsset.address,
-        input_amount: this.amount,
-        trigger_price: String(this.orderMode === 'limit' ? this.limitPrice : this.currentPrice || '0'),
-        sell_all: this.sellAll
-      }
-      if (this.orderMode === 'limit') payload.condition = this.isBuy ? LIMIT_CONDITION.BUY : LIMIT_CONDITION.SELL
-      if (secAuth && secAuth.security_password) payload.security_password = secAuth.security_password
-      if (secAuth && secAuth.security_ticket) payload.security_ticket = secAuth.security_ticket
-
-      this.submitting = true
-      try {
-        const res = await createTradeOrder(payload, { silent: true })
-        if (res && res.ok) {
-          showToast(this.isEn ? 'Order submitted' : '下单成功')
-          this.amount = ''
-          this.percent = null
-          this.sellAll = false
-          this.quote = null
-          this.loadAccount()
-          if (this.$refs.orders) this.$refs.orders.load()
-        } else {
-          this.onOrderError(res && res.error, secAuth)
+        const payload = {
+          chain: this.chain,
+          type,
+          from,
+          input_mint: this.inAsset.address,
+          output_mint: this.outAsset.address,
+          input_amount: this.amount,
+          trigger_price: String(isLimit ? this.limitPrice : this.currentPrice || '0'),
+          sell_all: this.sellAll
         }
-      } catch (e) {
-        // 4xx/5xx: the interceptor rejects with the axios error, body is { ok:false, error:{ reason, message } }
-        const bodyErr = e && e.response && e.response.data && e.response.data.error
-        if (bodyErr) this.onOrderError(bodyErr, secAuth)
-        else showToast(this.$t('common.networkError'))
+        if (this.presetName) payload.preset = this.presetName
+        const slip = visibleSlippageBps(this.tradeSetting)
+        if (slip != null) payload.slippage_bps = slip
+        if (isLimit) {
+          payload.condition = limitOrderCondition(this.limitPrice, this.currentPrice || this.limitPrice)
+        }
+        const follow = buildFollowUpOrders({
+          isBuy: this.isBuy,
+          enabled: this.tpslEnabled,
+          mode: this.tpslMode,
+          rules: this.tpslRules
+        })
+        if (follow) payload.follow_up_orders = follow
+        if (secAuth && secAuth.security_password) payload.security_password = secAuth.security_password
+        if (secAuth && secAuth.security_ticket) payload.security_ticket = secAuth.security_ticket
+
+        try {
+          const res = await createTradeOrder(payload, { silent: true })
+          if (res && res.ok) {
+            showToast(this.isEn ? 'Order submitted' : '下单成功')
+            this.amount = ''
+            this.percent = null
+            this.sellAll = false
+            this.quote = null
+            this.loadAccount()
+            if (this.$refs.orders) this.$refs.orders.load()
+          } else {
+            this.onOrderError(res && res.error, secAuth, payload)
+          }
+        } catch (e) {
+          const bodyErr = e && e.response && e.response.data && e.response.data.error
+          if (bodyErr) this.onOrderError(bodyErr, secAuth, payload)
+          else showToast(this.$t('common.networkError'))
+        }
       } finally {
         this.submitting = false
       }
     },
-    onOrderError(err, secAuth) {
-      // trade step-up on and no password sent (business requireSceneStepUp → account.security_password_required)
-      if (!secAuth && err && err.reason === 'account.security_password_required') {
-        this.pendingPayload = true
+    onOrderError(err, secAuth, payload) {
+      recordGasFromError(this.chain, err, this.presetName)
+      if (isSecurityStepUp(err) || (secAuth && isSecurityPasswordFailure(err))) {
+        this.pendingPayload = payload || true
         this.secOpen = true
+        if (secAuth && isSecurityPasswordFailure(err)) {
+          showToast((err && (err.message || err.reason)) || (this.isEn ? 'Security password incorrect' : '安全密码错误'))
+        }
+        return
+      }
+      if (isSecurityPasswordFailure(err)) {
+        this.pendingPayload = payload || true
+        this.secOpen = true
+        showToast((err && (err.message || err.reason)) || (this.isEn ? 'Security password incorrect' : '安全密码错误'))
         return
       }
       showToast((err && (err.message || err.reason)) || this.$t('common.networkError'))
     },
     onSecurityConfirm(password) {
-      // SecurityPasswordSheet emits the 6-digit password string
       this.secOpen = false
       if (this.pendingPayload) {
-        this.pendingPayload = false
+        this.pendingPayload = null
         this.submit({ security_password: password })
       }
     },
@@ -1191,6 +1420,51 @@ export default {
     font-size: 22px;
     color: var(--text-tertiary);
     flex-shrink: 0;
+  }
+}
+
+.tpsl {
+  margin-top: 16px;
+  font-size: 22px;
+  color: var(--text-secondary);
+  &__toggle {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  &__modes,
+  &__rule {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  &__chip,
+  &__add {
+    padding: 6px 12px;
+    border-radius: 10px;
+    background: var(--bg-card);
+    color: var(--text-secondary);
+    cursor: pointer;
+    &.is-active {
+      background: rgba(3, 195, 118, 0.16);
+      color: var(--accent);
+    }
+  }
+  &__input {
+    width: 110px;
+    height: 48px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--bg-card);
+    color: var(--text-primary);
+    font-size: 20px;
+  }
+  &__remove {
+    cursor: pointer;
+    color: var(--text-tertiary);
   }
 }
 

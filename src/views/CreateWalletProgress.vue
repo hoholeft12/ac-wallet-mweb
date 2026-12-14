@@ -54,6 +54,7 @@ import { errorMessage, quickRegister } from '@/api/auth'
 import { fetchDecryptedMnemonic, getWallets, pickWalletGroup } from '@/api/wallet'
 import { isPasskeySupported, obtainPrivyIdentityToken } from '@/utils/privy'
 import { clearPendingMnemonic, savePendingMnemonic } from '@/utils/mnemonicStore'
+import { takeLoginRedirect } from '@/utils/loginRedirect'
 
 const DEFAULT_WALLET_NAME = 'Wallet 1'
 // export-mnemonic reasons meaning "no backup possible on this page" (business api/reasons wallet.go / account.go)
@@ -132,7 +133,7 @@ export default {
       await new Promise((r) => setTimeout(r, 280))
       this.running = false
       this.activeStep = 3
-      this.$router.replace('/assets')
+      this.$router.replace(takeLoginRedirect('/assets'))
     },
     async paintStep(step) {
       this.activeStep = step

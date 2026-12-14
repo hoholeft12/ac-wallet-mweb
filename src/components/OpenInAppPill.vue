@@ -4,8 +4,7 @@
       <a
         class="open-app__link"
         :href="downloadUrl"
-        target="_blank"
-        rel="noopener noreferrer"
+        @click.prevent="openApp"
       >
         <span class="open-app__logo">AC</span>
         <span class="open-app__text">{{ $t('openApp.text') }}</span>
@@ -30,8 +29,9 @@
 </template>
 
 <script>
+import { DOWNLOAD_URL, openAstraCoreApp } from '@/utils/openApp'
+
 const DISMISS_KEY = 'astracore_open_app_dismissed'
-const DOWNLOAD_URL = 'https://invite.astracorewallet.app/h5/download'
 
 export default {
   name: 'OpenInAppPill',
@@ -62,6 +62,9 @@ export default {
     }
   },
   methods: {
+    openApp() {
+      openAstraCoreApp()
+    },
     dismiss() {
       this.dismissed = true
       try {

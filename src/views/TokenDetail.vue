@@ -89,7 +89,7 @@
           @bars="sparkline = $event"
         />
 
-        <!-- Sub tabs: 成交 / 持有人 / 池子 -->
+        <!-- Sub tabs: 持币地址 / 交易活动 / 流动性 / 我的持仓 (Flutter _SubTabBar) -->
         <nav class="sub-tabs">
           <span
             v-for="t in subTabs"
@@ -103,6 +103,14 @@
         </nav>
 
         <div class="page-token__panels">
+          <token-holders-panel
+            v-if="visited.holders"
+            v-show="subTab === 'holders'"
+            :key="`h-${chain}-${address}`"
+            :chain="chain"
+            :address="address"
+            @total="onHolderTotal"
+          />
           <token-trades-panel
             v-if="visited.trades"
             v-show="subTab === 'trades'"
@@ -111,14 +119,6 @@
             :address="address"
             :tx-topic="txTopic"
           />
-          <token-holders-panel
-            v-if="visited.holders"
-            v-show="subTab === 'holders'"
-            :key="`h-${chain}-${address}`"
-            :chain="chain"
-            :address="address"
-            @total="holderTotal = $event"
-          />
           <token-pools-panel
             v-if="visited.pools"
             v-show="subTab === 'pools'"
@@ -126,6 +126,13 @@
             :chain="chain"
             :address="address"
             :liquidity="detail.liquidity"
+          />
+          <token-holdings-panel
+            v-if="visited.holdings"
+            v-show="subTab === 'holdings'"
+            :key="`hold-${chain}-${address}`"
+            :chain="chain"
+            :address="address"
           />
         </div>
       </div>
@@ -156,7 +163,7 @@
         {{ isEn ? 'Trade' : '交易' }}
       </button>
       <button class="trade-bar__btn is-quick" @click="openQuick('buy')">
-        {{ isEn ? 'Quick Trade' : '快捷交易' }}
+        {{ $t('trade.quickTrade') }}
       </button>
     </footer>
 
@@ -164,9 +171,9 @@
       v-model:show="quickOpen"
       :chain="chain"
       :address="address"
-      :token="detail || {}"
+      :detail="detail || {}"
       :side="quickSide"
-      :live-price="livePrice"
+      :price="livePrice"
     />
 
     <token-share-sheet
@@ -191,8 +198,10 @@ import TokenPoolsPanel from '@/components/token/TokenPoolsPanel.vue'
 import TokenInfoPanel from '@/components/token/TokenInfoPanel.vue'
 import TokenSecurityPanel from '@/components/token/TokenSecurityPanel.vue'
 import TokenShareSheet from '@/components/token/TokenShareSheet.vue'
+import TokenHoldingsPanel from '@/components/token/TokenHoldingsPanel.vue'
 import TradeQuickSheet from '@/components/trade/TradeQuickSheet.vue'
-import { addTokenFavorite, getTokenDetail, getTokenFavorite, removeTokenFavorite } from '@/api/token'
+import { addTokenFavorite, getTokenDetail, getTokenFavorite, getTokenHolders, removeTokenFavorite } from '@/api/token'
+import { goLogin } from '@/utils/loginRedirect'
 import { getToken } from '@/utils/request'
 import { copyText } from '@/utils/clipboard'
 import { chainIcon, chainLabel } from '@/utils/chain'
@@ -202,6 +211,17 @@ import wsClient from '@/utils/ws'
 
 const has = (v) => v !== null && v !== undefined && v !== ''
 const formatCount = (v) => (has(v) ? formatAmount(v, { prefix: '' }) : '--')
+const formatHolderCount = (count) => {
+  if (count >= 1000000) {
+    const v = count / 1000000
+    return `${v.toFixed(v >= 10 ? 0 : 2)}M`
+  }
+  if (count >= 1000) {
+    const v = count / 1000
+    return `${v.toFixed(v >= 10 ? 1 : 2)}K`
+  }
+  return String(count)
+}
 
 export default {
   name: 'TokenDetail',
@@ -213,6 +233,7 @@ export default {
     TokenInfoPanel,
     TokenSecurityPanel,
     TokenShareSheet,
+    TokenHoldingsPanel,
     TradeQuickSheet
   },
   data() {
@@ -226,9 +247,12 @@ export default {
       favBusy: false,
       livePrice: null,
       holderTotal: null,
+      holderListCount: 0,
+      holderApiTotal: null,
+      holderCountReady: false,
       parentTab: 'market',
-      subTab: 'trades',
-      visited: { trades: true, holders: false, pools: false },
+      subTab: 'holders',
+      visited: { trades: false, holders: true, pools: false, holdings: false },
       quickOpen: false,
       quickSide: 'buy',
       shareOpen: false,
@@ -293,7 +317,7 @@ export default {
       const marketCap =
         has(this.livePrice) && supply > 0 ? String(supply * Number(this.livePrice)) : d.market_cap
       return [
-        { key: 'mc', label: this.$t('trade.marketCap'), value: formatAmount(marketCap) },
+        { key: 'mc', label: this.$t('trade.mcap'), value: formatAmount(marketCap) },
         { key: 'liq', label: this.$t('trade.liquidity'), value: formatAmount(d.liquidity) },
         { key: 'vol', label: this.$t('trade.vol24h'), value: formatAmount(has(d.volume_24h) ? d.volume_24h : w24.volume) },
         { key: 'holders', label: this.$t('trade.holders'), value: formatCount(holders) }
@@ -309,12 +333,28 @@ export default {
         { key: 'security', label: this.isEn ? 'Security' : '安全检测' }
       ]
     },
+    holdersTabCount() {
+      if (!this.holderCountReady) {
+        const d = this.detail && this.detail.holder_count
+        return has(d) ? Number(d) : this.holderTotal
+      }
+      const itemCount = this.holderListCount
+      if (itemCount <= 0) return 0
+      if (itemCount < 50) return itemCount
+      const total = Number(this.holderApiTotal) || 0
+      return total > itemCount ? total : itemCount
+    },
     subTabs() {
-      const hc = this.holderTotal ?? (this.detail && this.detail.holder_count)
+      const hc = this.holdersTabCount
+      const holdersLabel =
+        hc === null || hc === undefined || Number.isNaN(Number(hc))
+          ? this.$t('trade.subHolders')
+          : this.$t('trade.subHoldersWithCount').replace('{count}', formatHolderCount(Number(hc)))
       return [
-        { key: 'trades', label: this.$t('trade.trades') },
-        { key: 'holders', label: has(hc) ? `${this.$t('trade.holders')} ${formatCount(hc)}` : this.$t('trade.holders') },
-        { key: 'pools', label: this.$t('trade.pools') }
+        { key: 'holders', label: holdersLabel },
+        { key: 'trades', label: this.$t('trade.subActivity') },
+        { key: 'pools', label: this.$t('trade.subPools') },
+        { key: 'holdings', label: this.$t('trade.subHoldings') }
       ]
     }
   },
@@ -345,10 +385,13 @@ export default {
       this.favorite = false
       this.livePrice = null
       this.holderTotal = null
+      this.holderListCount = 0
+      this.holderApiTotal = null
+      this.holderCountReady = false
       this.sparkline = []
       this.parentTab = 'market'
-      this.subTab = 'trades'
-      this.visited = { trades: true, holders: false, pools: false }
+      this.subTab = 'holders'
+      this.visited = { trades: false, holders: true, pools: false, holdings: false }
       this.loadDetail()
     },
     subWs() {
@@ -386,12 +429,41 @@ export default {
           if (typeof res.data.favorited === 'boolean') this.favorite = res.data.favorited
           if (res.data.symbol) document.title = `${res.data.symbol} · AstraCore`
           this.subWs()
+          this.loadHolderCount()
           if (getToken() && typeof res.data.favorited !== 'boolean') this.loadFavorite()
         }
       } catch (e) {
         // handled by empty state
       } finally {
         if (seq === this._detailSeq) this.loading = false
+      }
+    },
+    onHolderTotal(n) {
+      if (has(n)) this.holderTotal = Number(n)
+    },
+    async loadHolderCount() {
+      try {
+        const res = await getTokenHolders(
+          this.chain,
+          this.address,
+          { offset: 0, limit: 50, tag: 'all' },
+          { silent: true }
+        )
+        if (!res || !res.ok || !res.data) return
+        const data = res.data
+        const items = data.list || []
+        const apiTotal =
+          data.counts && data.counts.all > 0
+            ? data.counts.all
+            : data.total > 0
+              ? data.total
+              : this.detail && this.detail.holder_count
+        this.holderListCount = items.length
+        this.holderApiTotal = apiTotal
+        this.holderCountReady = true
+        this.holderTotal = apiTotal
+      } catch (e) {
+        // tab label falls back to detail.holder_count
       }
     },
     async loadFavorite() {
@@ -406,8 +478,7 @@ export default {
     },
     async toggleFavorite() {
       if (!getToken()) {
-        showToast(this.$t('common.loginFirst'))
-        this.$router.push({ path: '/login', query: { redirect: this.$route.fullPath } })
+        goLogin(this.$router, this.$route.fullPath)
         return
       }
       if (this.favBusy) return
@@ -452,6 +523,10 @@ export default {
       this.$router.push({ path: '/trade', query: { chain: this.chain, address: this.address } })
     },
     openQuick(side) {
+      if (!getToken()) {
+        goLogin(this.$router, this.$route.fullPath)
+        return
+      }
       this.quickSide = side
       this.quickOpen = true
     }
@@ -710,30 +785,37 @@ export default {
 .sub-tabs {
   display: flex;
   align-items: center;
-  gap: 36px;
-  height: 76px;
+  gap: 40px;
+  height: 80px;
   padding: 0 32px;
-  border-top: 1px solid var(--border);
+  overflow-x: auto;
   border-bottom: 1px solid var(--border);
   margin-top: 16px;
+  -webkit-overflow-scrolling: touch;
+  &::-webkit-scrollbar {
+    display: none;
+  }
   &__item {
     position: relative;
-    height: 76px;
-    line-height: 76px;
-    font-size: 26px;
+    flex-shrink: 0;
+    height: 80px;
+    line-height: 80px;
+    font-size: 28px;
     color: var(--text-tertiary);
     cursor: pointer;
+    white-space: nowrap;
     &.is-active {
       color: var(--text-primary);
-      font-weight: 600;
+      font-weight: 500;
       &::after {
         content: '';
         position: absolute;
-        left: 0;
-        right: 0;
+        left: 50%;
         bottom: 0;
-        height: 4px;
-        border-radius: 4px;
+        transform: translateX(-50%);
+        width: 32px;
+        height: 6px;
+        border-radius: 2px;
         background: var(--text-primary);
       }
     }
@@ -766,7 +848,7 @@ export default {
     }
     &.is-quick {
       background: var(--accent);
-      color: #0b0e11;
+      color: #fff;
     }
   }
 }
