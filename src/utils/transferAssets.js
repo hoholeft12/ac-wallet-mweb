@@ -363,6 +363,34 @@ export function buildReceiveRows(tokens) {
   })
 }
 
+const FIXED_STABLE_SYMBOLS = new Set(['USDT', 'USDC', 'USD1', 'USDG', 'BUSD', 'FDUSD', 'USDC.E', 'USDCE', 'DAI'])
+
+/** Native / base coin, including zero-balance rows the assets list must keep. */
+export function isPortfolioBaseToken(token) {
+  if (!token) return false
+  if (token.is_base_token || token.base_token || token.baseTokenFlag) return true
+  return isNativeLike(token.chain, token.address, token.symbol, token)
+}
+
+/** Fixed chain stables shown even when the balance is zero. */
+export function isFixedStableToken(token) {
+  if (!token || isPortfolioBaseToken(token)) return false
+  if (token.is_stable) return true
+  return FIXED_STABLE_SYMBOLS.has(String(token.symbol || '').toUpperCase())
+}
+
+/**
+ * Assets token list:
+ * native coins stay visible at 0, fixed stables stay visible at 0,
+ * other tokens only appear while they still have a balance.
+ */
+export function showPortfolioAsset(token) {
+  if (!token) return false
+  if (token.is_hidden && !isPortfolioBaseToken(token)) return false
+  if (isPortfolioBaseToken(token) || isFixedStableToken(token)) return true
+  return num(token.amount) > 0
+}
+
 export function matchTransferToken(token, query) {
   const q = String(query || '').trim().toLowerCase()
   if (!q) return true

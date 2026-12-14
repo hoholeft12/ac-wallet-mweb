@@ -179,6 +179,7 @@ import { ActionSheet, showConfirmDialog, showToast } from 'vant'
 import AssetRow from '@/components/assets/AssetRow.vue'
 import AssetsCurve from '@/components/assets/AssetsCurve.vue'
 import { getBalances, getCurveRecords, getPositions, getWallets } from '@/api/assets'
+import { buildTransferAssets, isPortfolioBaseToken, showPortfolioAsset } from '@/utils/transferAssets'
 import { logout } from '@/api/auth'
 import { getToken } from '@/utils/request'
 import { clearUserProfile, loadUserProfile, userProfileState } from '@/utils/userProfile'
@@ -318,10 +319,14 @@ export default {
       const kw = this.keyword.toLowerCase()
       return this.scopedTokens
         .filter((t) => {
-          if (t.is_hidden) return false
-          if (this.tab === 'token' && !(num(t.amount) > 0)) return false
-          if (kw && !`${t.symbol} ${t.name} ${t.address}`.toLowerCase().includes(kw)) return false
-          if (this.hideSmall && !(num(t.usd_amount) > 1)) return false
+          if (this.tab === 'token') {
+            if (!showPortfolioAsset(t)) return false
+          } else if (t.is_hidden || !(num(t.amount) > 0)) {
+            return false
+          }
+          if (kw && !`${t.symbol} ${t.name} ${t.address} ${t.chain}`.toLowerCase().includes(kw)) return false
+          if (this.hideSmall && this.tab === 'token' && !isPortfolioBaseToken(t) && !(num(t.usd_amount) > 1)) return false
+          if (this.hideSmall && this.tab !== 'token' && !(num(t.usd_amount) > 1)) return false
           return true
         })
         .sort((a, b) => num(b.usd_amount) - num(a.usd_amount))
@@ -469,8 +474,16 @@ export default {
         showToast(this.tr('assets.sessionExpired'))
         return
       }
-      if (ok(bal)) this.balances = flatten(bal.value.data)
-      else this.loadError = true
+      if (ok(bal)) {
+        const flat = flatten(bal.value.data)
+        try {
+          const book = await buildTransferAssets(bal.value.data, ok(wal) ? wal.value.data : [])
+          if (book.tokens.length) flat.tokens = book.tokens
+        } catch (e) {
+          // Keep the raw balance rows if native/stable seeding fails.
+        }
+        this.balances = flat
+      } else this.loadError = true
       if (ok(pos)) this.positions = flatten(pos.value.data)
       if (ok(wal) && Array.isArray(wal.value.data)) this.walletList = wal.value.data
       this.curve = ok(cur) && Array.isArray(cur.value.data) ? cur.value.data : []
