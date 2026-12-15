@@ -34,10 +34,6 @@
         <button class="page-login__pill page-login__pill--primary" type="button" :disabled="!!busy" @click="goEmail">
           {{ $t('auth.emailSignIn') }}
         </button>
-        <button class="page-login__pill page-login__pill--primary" type="button" :disabled="!!busy" @click="onCreateWallet">
-          <van-loading v-if="busy === 'create'" size="20" color="#fff" />
-          <template v-else>{{ $t('auth.createWallet') }}</template>
-        </button>
         <button class="page-login__pill page-login__pill--secondary" type="button" :disabled="!!busy" @click="onConnectWallet">
           <van-loading v-if="busy === 'wallet'" size="20" color="#fff" />
           <template v-else>{{ $t('auth.connectWallet') }}</template>
@@ -710,13 +706,6 @@ export default {
 
     goEmail() {
       this.step = 'email'
-    },
-
-    onCreateWallet() {
-      if (this.busy) return
-      // Full Flutter-aligned flow: Passkey ceremony → register → mnemonic backup
-      // (without WebAuthn the progress page falls back to device quick create, still with backup)
-      this.$router.push('/create-wallet')
     },
 
     buildWalletActions() {
