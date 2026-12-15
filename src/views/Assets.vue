@@ -157,24 +157,16 @@
       teleport="body"
       @select="onWalletSelect"
     />
-    <van-action-sheet
-      v-model:show="showAccount"
-      :actions="accountActions"
-      :cancel-text="$t('common.cancel')"
-      close-on-click-action
-      teleport="body"
-      @select="onAccountSelect"
-    />
   </div>
 </template>
 
 <script>
-import { ActionSheet, showConfirmDialog, showToast } from 'vant'
+import { ActionSheet, showToast } from 'vant'
 import AssetRow from '@/components/assets/AssetRow.vue'
 import AssetsCurve from '@/components/assets/AssetsCurve.vue'
 import { getBalances, getCurveRecords, getWallets } from '@/api/assets'
 import { buildTransferAssets, isPortfolioBaseToken, showPortfolioAsset } from '@/utils/transferAssets'
-import { logout } from '@/api/auth'
+import { openProfileHub } from '@/utils/profileHub'
 import { getToken } from '@/utils/request'
 import { clearUserProfile, loadUserProfile, userProfileState } from '@/utils/userProfile'
 import { copyText } from '@/utils/clipboard'
@@ -274,7 +266,6 @@ export default {
       showChart: false,
       showChains: false,
       showWallets: false,
-      showAccount: false,
       chainFilter: '',
       groupFilter: '',
       walletList: [], // GET /wallet
@@ -286,12 +277,8 @@ export default {
     actions() {
       return ACTIONS.map((a) => ({ ...a, label: this.$t(`assets.${a.key}`) }))
     },
-    accountActions() {
-      const nextLang = this.$i18n.locale === 'zh' ? this.$t('common.enLabel') : this.$t('common.zhLabel')
-      return [
-        { name: `${this.$t('common.language')} · ${nextLang}`, value: 'language' },
-        { name: this.$t('assets.logout'), value: 'logout', color: 'var(--down)' }
-      ]
+    sessionRevision() {
+      return userProfileState.revision
     },
     // wallets / tokens after group + chain filter
     scopedWallets() {
@@ -374,6 +361,9 @@ export default {
   watch: {
     userAvatar() {
       this.avatarBroken = false
+    },
+    sessionRevision() {
+      if (!getToken() && this.loggedIn) this.resetAccount()
     }
   },
   created() {
@@ -415,8 +405,8 @@ export default {
     },
 
     resetAccount() {
-      clearUserProfile()
       this.loggedIn = false
+      clearUserProfile()
       this.loading = false
       this.loaded = false
       this.loadError = false
@@ -484,28 +474,7 @@ export default {
     },
 
     onAvatar() {
-      if (!this.loggedIn) return this.goLogin()
-      this.showAccount = true
-    },
-
-    onAccountSelect(item) {
-      if (item.value === 'language') this.$toggleLocale()
-      else if (item.value === 'logout') this.onLogout()
-    },
-
-    async onLogout() {
-      try {
-        await showConfirmDialog({
-          message: this.$t('assets.logoutConfirm'),
-          confirmButtonText: this.$t('assets.logout'),
-          cancelButtonText: this.$t('common.cancel')
-        })
-      } catch (e) {
-        return // cancelled
-      }
-      await logout()
-      this.resetAccount()
-      showToast(this.$t('assets.loggedOut'))
+      openProfileHub()
     },
 
     onWalletSwitch() {

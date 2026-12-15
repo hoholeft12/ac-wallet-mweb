@@ -8,44 +8,49 @@
     @update:show="$emit('update:show', $event)"
     @open="onOpen"
   >
-    <i class="quick-sheet__handle" />
-
-    <header class="quick-sheet__head">
-      <div class="quick-sheet__avatar">
-        <img class="quick-sheet__logo" :src="tokenLogo || placeholder" alt="" @error="onLogoError" />
-        <img v-if="chainLogo" class="quick-sheet__chain" :src="chainLogo" alt="" />
-      </div>
-      <div class="quick-sheet__token">
-        <div class="quick-sheet__symbol">{{ token.symbol || '--' }}</div>
-        <div class="quick-sheet__addr">{{ addressText }}</div>
-      </div>
-      <div class="quick-sheet__price">
-        <div class="quick-sheet__price-value">{{ priceText }}</div>
-        <div class="quick-sheet__price-change" :class="changeTrend">{{ changeText }}</div>
-      </div>
-      <span class="quick-sheet__preset" @click="presetShow = true">
-        {{ slippageText }}
-      </span>
-      <span class="quick-sheet__close" @click="close">
-        <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-          <path d="M6 6l12 12M18 6L6 18" />
-        </svg>
-      </span>
-    </header>
+    <div class="quick-sheet__bar">
+      <i class="quick-sheet__handle" />
+      <button type="button" class="quick-sheet__close" @click="close">
+        <img :src="closeIcon" alt="" />
+      </button>
+    </div>
 
     <div class="side">
       <span class="side__chip" :class="{ 'is-buy': isBuy }" @click="setSide(true)">{{ $t('trade.buy') }}</span>
       <span class="side__chip" :class="{ 'is-sell': !isBuy }" @click="setSide(false)">{{ $t('trade.sell') }}</span>
     </div>
 
-    <div class="row row--select" @click="paySheet = true">
-      <span class="row__label">{{ isBuy ? $t('trade.payWith') : $t('trade.receiveWith') }}</span>
-      <span class="row__value">
-        {{ paySymbol }}
-        <svg class="row__caret" viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true">
-          <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-      </span>
+    <div class="token-row">
+      <div class="token-row__avatar">
+        <img class="token-row__logo" :src="tokenLogo || placeholder" alt="" @error="onLogoError" />
+        <img v-if="chainLogo" class="token-row__chain" :src="chainLogo" alt="" />
+      </div>
+      <div class="token-row__meta">
+        <div class="token-row__symbol">{{ token.symbol || '--' }}</div>
+        <div class="token-row__addr">{{ addressText }}</div>
+      </div>
+      <div class="token-row__price">
+        <div class="token-row__price-value">{{ priceText }}</div>
+        <div v-if="changeText" class="token-row__price-change" :class="changeTrend">{{ changeText }}</div>
+      </div>
+    </div>
+
+    <div class="avail">
+      <span class="avail__label">{{ $t('trade.available') }}</span>
+      <span class="avail__value">{{ availableText }}</span>
+    </div>
+
+    <div class="pct">
+      <button
+        v-for="(slot, i) in chipSlots"
+        :key="`${slot}-${i}`"
+        type="button"
+        class="pct__chip"
+        :class="{ 'is-active': slotIndex === i, 'is-empty': !slot }"
+        @click="slot && applySlot(i)"
+      >
+        {{ slot || '--' }}
+      </button>
     </div>
 
     <div class="amount">
@@ -57,49 +62,58 @@
         :placeholder="$t('trade.amountPlaceholder')"
         @input="onAmount"
       />
-      <span class="amount__suffix">{{ inSymbol }}</span>
+      <button v-if="isBuy && payAssets.length > 1" type="button" class="amount__suffix is-btn" @click="paySheet = true">
+        {{ inSymbol }}
+        <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
+          <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+      <span v-else class="amount__suffix">{{ inSymbol }}</span>
     </div>
 
-    <div class="pct">
-      <span
-        v-for="(slot, i) in quickSlots"
-        :key="`${slot}-${i}`"
-        class="pct__chip"
-        :class="{ 'is-active': slotIndex === i }"
-        @click="applySlot(i)"
-      >
-        {{ isBuy ? slot : slot }}
+    <div v-if="isBuy" class="line" @click="doubleOut = !doubleOut">
+      <span class="line__label">{{ $t('trade.doubleOut') }}</span>
+      <span class="check" :class="{ 'is-on': doubleOut }" aria-hidden="true">
+        <svg v-if="doubleOut" viewBox="0 0 12 12" fill="none">
+          <path d="M2.4 6.2L4.8 8.6 9.6 3.6" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </span>
+    </div>
+    <div v-else class="line" @click="paySheet = true">
+      <span class="line__label">{{ $t('trade.sellTo') }}</span>
+      <span class="line__value">
+        {{ paySymbol }}
+        <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
+          <path d="M4.5 3L7.5 6L4.5 9" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
       </span>
     </div>
 
-    <div v-if="isBuy" class="tpsl" @click="doubleOut = !doubleOut">
-      <span class="tpsl__box" :class="{ 'is-on': doubleOut }" />
-      <span>{{ $t('trade.doubleOut') }}</span>
+    <div class="est">
+      <span class="est__label">{{ $t('trade.estReceive') }}</span>
+      <span class="est__value">
+        <van-loading v-if="quoting" size="16" color="#8C8C8C" />
+        <template v-else>{{ estimateText }}</template>
+      </span>
+    </div>
+    <div class="est__sub">
+      <span>{{ $t('trade.minReceive') }} {{ minText }}</span>
+      <span>{{ $t('trade.fee') }} {{ feeText }}</span>
+      <span v-if="quoteHint" class="est__hint" :class="{ 'is-live': !!quote && !walletMissing, 'is-error': !!quoteError || walletMissing }">{{ quoteHint }}</span>
     </div>
 
-    <div class="info">
-      <div v-if="loggedIn" class="info__row">
-        <span class="info__label">{{ $t('trade.available') }}</span>
-        <span class="info__value">{{ availableText }}</span>
-      </div>
-      <div class="info__row">
-        <span class="info__label">{{ $t('trade.estReceive') }}</span>
-        <span class="info__value is-strong">
-          <van-loading v-if="quoting" size="14" color="#8C8C8C" />
-          <template v-else>{{ estimateText }}</template>
-        </span>
-      </div>
-      <div class="info__row">
-        <span class="info__label">{{ $t('trade.minReceive') }}</span>
-        <span class="info__value">{{ minText }}</span>
-      </div>
-      <div class="info__meta">
-        <span>{{ $t('trade.slippage') }} {{ slippageText }}</span>
-        <span>{{ $t('trade.fee') }} {{ feeText }}</span>
-        <span v-if="gasText">Gas {{ gasText }}</span>
-        <span class="info__quote" :class="{ 'is-live': !!quote, 'is-error': !!quoteError }">{{ quoteHint }}</span>
-      </div>
-    </div>
+    <button type="button" class="preset-line" @click="presetShow = true">
+      <img v-if="chainLogo" class="preset-line__chain" :src="chainLogo" alt="" />
+      <span class="preset-line__name">{{ presetLabel }}</span>
+      <span class="preset-line__meta">
+        <span>{{ mevOn ? $t('trade.presetMevOn') : $t('trade.presetMevOff') }}</span>
+        <span>{{ slippageText }}</span>
+        <span>{{ priorityLabel }}</span>
+      </span>
+      <svg class="preset-line__chevron" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+        <path d="M4.5 3L7.5 6L4.5 9" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
 
     <button class="quick-sheet__submit" :class="isBuy ? 'is-buy' : 'is-sell'" :disabled="submitting" @click="submit">
       <van-loading v-if="submitting" size="18" color="#fff" />
@@ -133,6 +147,7 @@
 <script>
 import { ActionSheet, showConfirmDialog, showToast } from 'vant'
 import placeholder from '@/assets/images/home/token_placeholder_dark.svg'
+import closeIcon from '@/assets/images/dialogs/dialog_close_dark.svg'
 import TradePresetSheet from '@/components/trade/TradePresetSheet.vue'
 import SecurityPasswordSheet from '@/components/common/SecurityPasswordSheet.vue'
 import { createTradeOrder, getGasPrice, getNativeCoinInfo, getTradeQuote, getBalances, ORDER_TYPE } from '@/api/trade'
@@ -183,8 +198,8 @@ const QUOTE_REFRESH_MS = 20000
 const GAS_CHAINS = ['bsc', 'base', 'monad', 'xone', 'xlayer', 'anubis', 'robinhood']
 
 const LOCAL = {
-  zh: { quoting: '询价中', noWallet: '未找到该链钱包' },
-  en: { quoting: 'Quoting', noWallet: 'No wallet on this chain' }
+  zh: { quoting: '询价中' },
+  en: { quoting: 'Quoting' }
 }
 
 const has = (v) => v !== null && v !== undefined && v !== ''
@@ -223,6 +238,7 @@ export default {
   data() {
     return {
       placeholder,
+      closeIcon,
       natives: [],
       payIndex: 0,
       isBuy: this.side !== 'sell',
@@ -248,6 +264,7 @@ export default {
       preset: readPreset(),
       submitting: false,
       loggedIn: !!getToken(),
+      walletMissing: false,
       quoteSeq: 0,
       quoteTimer: null,
       quoteRefreshTimer: null
@@ -334,11 +351,32 @@ export default {
       if (this.isBuy) return oneClickBuySlots(this.paySymbol, this.tradeSetting && this.tradeSetting.slots)
       return oneClickSellSlots(this.tradeSetting && this.tradeSetting.sellSlots)
     },
+    chipSlots() {
+      const slots = (this.quickSlots || []).slice(0, 4)
+      while (slots.length < 4) slots.push('')
+      return slots
+    },
+    presetLabel() {
+      return (this.tradeSetting && this.tradeSetting.name) || 'P1'
+    },
+    mevOn() {
+      if (this.tradeSetting) return !!this.tradeSetting.mev
+      return !!(this.preset && this.preset.mev)
+    },
+    priorityLabel() {
+      const fee = this.tradeSetting ? this.tradeSetting.priorityFee : this.preset && this.preset.priorityFee
+      if (Number(fee) === 1) return this.isEn ? 'Fast' : '快速'
+      if (Number(fee) === 2) return this.isEn ? 'Turbo' : '极速'
+      return this.isEn ? 'Standard' : '标准'
+    },
+    walletMissText() {
+      return this.$t('trade.noWallet')
+    },
     isEn() {
       return this.$i18n.locale === 'en'
     },
     currentWallet() {
-      return walletFor(this.wallets, this.chain) || ''
+      return walletFor(Array.isArray(this.wallets) ? this.wallets : [], this.chain) || ''
     },
     slippageText() {
       if (this.tradeSetting && this.tradeSetting.autoSlippage) return this.isEn ? 'Auto' : '自动'
@@ -383,10 +421,11 @@ export default {
       return this.estimate ? `${displayAmount(this.estimate.min)} ${this.outSymbol}` : '--'
     },
     quoteHint() {
+      if (this.walletMissing) return this.walletMissText
       if (!this.loggedIn) return this.$t('trade.quoteEstimate')
       if (this.quoting) return this.lt('quoting')
       if (this.quote) return this.$t('trade.quoteLive')
-      if (this.quoteError) return this.$t('trade.quoteFailed')
+      if (this.quoteError) return this.quoteError
       return ''
     },
     availableRaw() {
@@ -434,6 +473,8 @@ export default {
       this.isBuy = this.side !== 'sell'
       this.loggedIn = !!getToken()
       this.preset = readPreset()
+      this.walletMissing = false
+      this._walletToasted = false
       this.resetForm()
       if (!this.natives.length) this.loadNatives()
       this.loadGas()
@@ -495,7 +536,8 @@ export default {
       }
       const chain = this.chain
       this.wallets = await loadWallets()
-      const from = walletFor(this.wallets, chain)
+      const from = walletFor(Array.isArray(this.wallets) ? this.wallets : [], chain)
+      this.walletMissing = !from
       this.tradeSetting = await loadTradeSetting(chain, from)
       try {
         const res = await getBalances({ silent: true })
@@ -569,10 +611,31 @@ export default {
     quoteIsFresh() {
       return !!(this.quote && this.quoteFor === this.quoteKey && Date.now() - this.quoteAt <= QUOTE_TTL_MS)
     },
+    async ensurePayer() {
+      if (!Array.isArray(this.wallets) || !this.wallets.length) this.wallets = await loadWallets()
+      const list = Array.isArray(this.wallets) ? this.wallets : []
+      return walletFor(list, this.chain) || ''
+    },
+    noteMissingWallet(background) {
+      this.quote = null
+      this.quoteError = this.walletMissText
+      this.walletMissing = true
+      this.quoting = false
+      if (!background && !this._walletToasted) {
+        this._walletToasted = true
+        showToast(this.walletMissText)
+      }
+    },
     async fetchQuote(background = false) {
-      const seq = background ? this.quoteSeq : this.quoteSeq
-      const payer = walletFor(this.wallets.length ? this.wallets : await loadWallets(), this.chain)
-      if (seq !== this.quoteSeq || !payer || !this.inAsset || !this.outAsset) return false
+      const seq = this.quoteSeq
+      const payer = await this.ensurePayer()
+      if (seq !== this.quoteSeq) return false
+      if (!payer) {
+        this.noteMissingWallet(background)
+        return false
+      }
+      this.walletMissing = false
+      if (!this.inAsset || !this.outAsset) return false
       const amountIn = toBaseUnits(this.amount, this.inDecimals)
       if (!amountIn || amountIn === '0') return false
       const key = this.quoteKey
@@ -650,9 +713,9 @@ export default {
           showToast(this.$t('trade.insufficientBalance'))
           return
         }
-        const from = walletFor(this.wallets.length ? this.wallets : await loadWallets(), this.chain)
+        const from = await this.ensurePayer()
         if (!from) {
-          showToast(this.lt('noWallet'))
+          this.noteMissingWallet(false)
           return
         }
         if (this.quoting) {
@@ -779,101 +842,46 @@ export default {
 
 <style lang="scss" scoped>
 .quick-sheet {
-  padding: 0 32px calc(24px + var(--safe-bottom));
+  position: relative;
+  padding: 0 32px calc(16px + var(--safe-bottom));
   box-sizing: border-box;
-  background: #1e1e1e;
+  background: var(--bg-card);
+
+  &__bar {
+    position: relative;
+    height: 56px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  &__close {
+    position: absolute;
+    top: 50%;
+    right: -8px;
+    transform: translateY(-50%);
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    img {
+      width: 36px;
+      height: 36px;
+      display: block;
+    }
+  }
 
   &__handle {
     display: block;
     width: 62px;
     height: 6px;
-    margin: 12px auto 24px;
     border-radius: 4px;
     background: var(--border);
-  }
-  &__head {
-    display: flex;
-    align-items: center;
-  }
-  &__avatar {
-    position: relative;
-    flex: none;
-    width: 68px;
-    height: 64px;
-  }
-  &__logo {
-    display: block;
-    width: 64px;
-    height: 64px;
-    border-radius: 50%;
-    background: var(--bg-elevated);
-    object-fit: cover;
-  }
-  &__chain {
-    position: absolute;
-    left: 40px;
-    top: 38px;
-    width: 28px;
-    height: 28px;
-    border: 2px solid #1e1e1e;
-    border-radius: 50%;
-    background: #1e1e1e;
-  }
-  &__token {
-    flex: 1;
-    min-width: 0;
-    margin-left: 16px;
-  }
-  &__symbol {
-    overflow: hidden;
-    font-size: 30px;
-    font-weight: 600;
-    line-height: 40px;
-    color: var(--text-primary);
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  &__addr {
-    font-size: 22px;
-    line-height: 30px;
-    color: var(--text-tertiary);
-  }
-  &__price {
-    flex: none;
-    margin-left: 16px;
-    text-align: right;
-  }
-  &__price-value {
-    font-size: 30px;
-    font-weight: 600;
-    line-height: 40px;
-    color: var(--text-primary);
-  }
-  &__price-change {
-    font-size: 22px;
-    line-height: 30px;
-  }
-  &__preset {
-    flex: none;
-    margin-left: 16px;
-    padding: 6px 14px;
-    border-radius: 999px;
-    background: var(--bg-elevated);
-    font-size: 20px;
-    color: var(--text-secondary);
-    &:active {
-      opacity: 0.8;
-    }
-  }
-  &__close {
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 56px;
-    height: 56px;
-    margin: -8px -12px 0 12px;
-    color: var(--text-tertiary);
   }
   &__submit {
     display: flex;
@@ -904,9 +912,9 @@ export default {
 
 .side {
   display: flex;
-  height: 72px;
-  margin-top: 32px;
-  padding: 6px;
+  height: 80px;
+  margin-top: 4px;
+  padding: 8px;
   border-radius: 999px;
   background: var(--bg);
   box-sizing: border-box;
@@ -917,8 +925,9 @@ export default {
     justify-content: center;
     border-radius: 999px;
     font-size: 26px;
-    font-weight: 500;
+    font-weight: 600;
     color: var(--text-tertiary);
+    cursor: pointer;
     &.is-buy {
       background: var(--up);
       color: #fff;
@@ -930,31 +939,114 @@ export default {
   }
 }
 
-.row {
+.token-row {
+  display: flex;
+  align-items: center;
+  margin-top: 32px;
+  &__avatar {
+    position: relative;
+    flex: none;
+    width: 68px;
+    height: 64px;
+  }
+  &__logo {
+    display: block;
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    background: var(--bg-elevated);
+    object-fit: cover;
+  }
+  &__chain {
+    position: absolute;
+    left: 40px;
+    top: 38px;
+    width: 28px;
+    height: 28px;
+    border: 2px solid var(--bg-card);
+    border-radius: 50%;
+    background: var(--bg-card);
+  }
+  &__meta {
+    flex: 1;
+    min-width: 0;
+    margin-left: 16px;
+  }
+  &__symbol {
+    overflow: hidden;
+    font-size: 30px;
+    font-weight: 600;
+    line-height: 40px;
+    color: var(--text-primary);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  &__addr {
+    font-size: 22px;
+    line-height: 30px;
+    color: var(--text-tertiary);
+  }
+  &__price {
+    flex: none;
+    margin-left: 12px;
+    text-align: right;
+  }
+  &__price-value {
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 36px;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+  }
+  &__price-change {
+    font-size: 22px;
+    line-height: 30px;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.avail {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 80px;
-  margin-top: 24px;
-  padding: 0 24px;
-  border-radius: 16px;
-  background: var(--bg-elevated);
-  font-size: 26px;
+  gap: 16px;
+  margin-top: 32px;
+  font-size: 28px;
+  line-height: 36px;
   &__label {
-    color: var(--text-tertiary);
-  }
-  &__value {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-weight: 500;
     color: var(--text-primary);
   }
-  &__caret {
-    width: 20px;
-    height: 20px;
-    flex-shrink: 0;
-    color: var(--text-secondary);
+  &__value {
+    min-width: 0;
+    color: var(--text-primary);
+    font-weight: 500;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.pct {
+  display: flex;
+  gap: 16px;
+  margin-top: 24px;
+  &__chip {
+    flex: 1;
+    height: 72px;
+    border: 2px solid transparent;
+    border-radius: 16px;
+    background: var(--bg-elevated);
+    box-sizing: border-box;
+    font-size: 26px;
+    font-weight: 500;
+    color: var(--text-primary);
+    cursor: pointer;
+    &.is-empty {
+      color: var(--text-tertiary);
+      cursor: default;
+    }
+    &.is-active {
+      border-color: var(--text-primary);
+    }
   }
 }
 
@@ -962,7 +1054,7 @@ export default {
   display: flex;
   align-items: center;
   height: 88px;
-  margin-top: 16px;
+  margin-top: 24px;
   padding: 0 24px;
   border-radius: 16px;
   background: var(--bg-elevated);
@@ -976,98 +1068,114 @@ export default {
     font-weight: 500;
     color: var(--text-primary);
     caret-color: var(--accent);
+    font-variant-numeric: tabular-nums;
     &::placeholder {
       font-weight: 400;
       color: var(--text-tertiary);
     }
   }
   &__suffix {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     flex: none;
     margin-left: 12px;
+    padding: 0;
+    border: 0;
+    background: transparent;
     font-size: 26px;
     color: var(--text-secondary);
-  }
-}
-
-.tpsl {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 16px;
-  font-size: 24px;
-  color: var(--text-secondary);
-  &__box {
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
-    border: 2px solid var(--text-tertiary);
-    box-sizing: border-box;
-    &.is-on {
-      border-color: var(--accent);
-      background: var(--accent);
-    }
-  }
-}
-
-.pct {
-  display: flex;
-  gap: 16px;
-  margin-top: 16px;
-  &__chip {
-    flex: 1;
-    height: 64px;
-    border: 2px solid transparent;
-    border-radius: 12px;
-    background: var(--bg-elevated);
-    box-sizing: border-box;
-    font-size: 24px;
-    line-height: 60px;
-    text-align: center;
-    color: var(--text-secondary);
-    &.is-active {
-      border-color: var(--text-primary);
+    &.is-btn {
+      cursor: pointer;
       color: var(--text-primary);
     }
+    svg {
+      width: 20px;
+      height: 20px;
+    }
   }
 }
 
-.info {
-  margin-top: 24px;
-  &__row {
-    display: flex;
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 32px;
+  min-height: 44px;
+  cursor: pointer;
+  &__label {
+    font-size: 28px;
+    color: var(--text-primary);
+  }
+  &__value {
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    min-height: 44px;
-    font-size: 24px;
-    & + & {
-      margin-top: 8px;
+    gap: 4px;
+    font-size: 28px;
+    font-weight: 500;
+    color: var(--text-primary);
+    svg {
+      width: 24px;
+      height: 24px;
+      color: var(--text-tertiary);
     }
   }
+}
+
+.check {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 2px solid var(--text-tertiary);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  &.is-on {
+    border-color: var(--up);
+    background: var(--up);
+  }
+  svg {
+    width: 22px;
+    height: 22px;
+    display: block;
+  }
+}
+
+.est {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin-top: 24px;
   &__label {
     flex: none;
-    color: var(--text-tertiary);
+    font-size: 28px;
+    color: var(--text-primary);
   }
   &__value {
     display: flex;
+    flex: 1;
     min-width: 0;
     justify-content: flex-end;
-    text-align: right;
+    font-size: 28px;
+    font-weight: 600;
     color: var(--text-primary);
+    text-align: right;
     word-break: break-all;
-    &.is-strong {
-      font-weight: 600;
-    }
+    font-variant-numeric: tabular-nums;
   }
-  &__meta {
+  &__sub {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 24px;
-    margin-top: 16px;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin-top: 8px;
     font-size: 22px;
+    line-height: 30px;
     color: var(--text-tertiary);
   }
-  &__quote {
+  &__hint {
     margin-left: auto;
     &.is-live {
       color: var(--accent);
@@ -1075,6 +1183,54 @@ export default {
     &.is-error {
       color: var(--warning);
     }
+  }
+}
+
+.preset-line {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  margin-top: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  &__chain {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    flex: none;
+  }
+  &__name {
+    margin-left: 8px;
+    font-size: 28px;
+    font-weight: 500;
+    color: var(--text-primary);
+    flex: none;
+  }
+  &__meta {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    justify-content: flex-end;
+    gap: 16px;
+    margin-left: 16px;
+    font-size: 24px;
+    font-weight: 500;
+    color: var(--text-primary);
+    span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+  &__chevron {
+    width: 28px;
+    height: 28px;
+    margin-left: 4px;
+    flex: none;
+    color: var(--text-tertiary);
   }
 }
 </style>

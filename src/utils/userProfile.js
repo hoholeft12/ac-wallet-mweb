@@ -15,7 +15,9 @@ function readCachedAvatar() {
 export const userProfileState = reactive({
   profile: null,
   avatar: readCachedAvatar(),
-  loadedToken: ''
+  loadedToken: '',
+  /** Bumped whenever the cached profile is cleared (logout / guest). */
+  revision: 0
 })
 
 let inflight = null
@@ -24,6 +26,7 @@ export function clearUserProfile() {
   userProfileState.profile = null
   userProfileState.avatar = ''
   userProfileState.loadedToken = ''
+  userProfileState.revision += 1
   try {
     sessionStorage.removeItem(CACHE_KEY)
   } catch (e) {

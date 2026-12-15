@@ -33,6 +33,7 @@ import HomeScanCards from '@/components/home/HomeScanCards.vue'
 import HomeBoardPanel from '@/components/home/HomeBoardPanel.vue'
 import HomePopupsHost from '@/components/home/HomePopupsHost.vue'
 import { getBanners, getMemeSummary } from '@/api/home'
+import { openProfileHub } from '@/utils/profileHub'
 import { getToken } from '@/utils/request'
 import { loadUserProfile, userProfileState } from '@/utils/userProfile'
 
@@ -103,7 +104,7 @@ export default {
     },
 
     onAvatar() {
-      this.$router.push(getToken() ? '/assets' : '/login')
+      openProfileHub()
     },
 
     onBannerSelect(banner) {

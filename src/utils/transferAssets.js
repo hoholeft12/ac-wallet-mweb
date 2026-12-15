@@ -6,6 +6,7 @@
 import { getNativeCoinInfo } from '@/api/trade'
 import { chainLabel } from '@/utils/chain'
 import { ZERO_ADDRESS, WSOL_MINT } from '@/utils/trade'
+import { flattenWalletRows } from '@/utils/walletRows'
 
 const SOL_SYSTEM = '11111111111111111111111111111111'
 
@@ -137,11 +138,11 @@ export function flattenBalanceBook(map) {
   return { wallets, assets }
 }
 
-/** Flatten GET /wallet list into unique chain wallets. */
+/** Flatten GET /wallet (array or `{ [group_id]: wallet[] }`) into unique chain wallets. */
 export function flattenWallets(list) {
   const seen = {}
   const wallets = []
-  ;(Array.isArray(list) ? list : []).forEach((w) => {
+  flattenWalletRows(list).forEach((w) => {
     const chain = String(w.chain || '').toLowerCase()
     if (!chain || !w.address || seen[chain]) return
     seen[chain] = true

@@ -10,7 +10,10 @@
   >
     <i class="preset-sheet__handle" />
     <header class="preset-sheet__head">
-      <span class="preset-sheet__title">{{ $t('trade.presetTitle') }}</span>
+      <div class="preset-sheet__heading">
+        <span class="preset-sheet__title">{{ $t('trade.presetTitle') }}</span>
+        <span class="preset-sheet__sub">{{ presetCaption }}</span>
+      </div>
       <span class="preset-sheet__close" @click="close">
         <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
           <path d="M6 6l12 12M18 6L6 18" />
@@ -19,7 +22,11 @@
     </header>
 
     <section class="preset-sheet__section">
-      <div class="preset-sheet__label">{{ $t('trade.presetSlippage') }}</div>
+      <div class="preset-sheet__label-row">
+        <span class="preset-sheet__label">{{ $t('trade.presetSlippage') }}</span>
+        <span class="preset-sheet__value">{{ effectiveSlippage }}%</span>
+      </div>
+      <p class="preset-sheet__hint">{{ $t('trade.presetSlippageHint') }}</p>
       <div class="preset-sheet__chips">
         <span
           v-for="v in slippageOptions"
@@ -37,7 +44,7 @@
           class="preset-sheet__input"
           type="text"
           inputmode="decimal"
-          :placeholder="`${slippage}%`"
+          :placeholder="$t('trade.presetSlippageCustom')"
           @input="onCustomSlippage"
         />
         <span class="preset-sheet__unit">%</span>
@@ -45,12 +52,16 @@
     </section>
 
     <section class="preset-sheet__row">
-      <span class="preset-sheet__label">{{ $t('trade.presetMev') }}</span>
+      <div class="preset-sheet__copy">
+        <span class="preset-sheet__label">{{ $t('trade.presetMev') }}</span>
+        <p class="preset-sheet__hint">{{ $t('trade.presetMevHint') }}</p>
+      </div>
       <van-switch v-model="mev" size="24px" active-color="#03C376" inactive-color="#333333" />
     </section>
 
     <section class="preset-sheet__section">
       <div class="preset-sheet__label">{{ $t('trade.presetPriority') }}</div>
+      <p class="preset-sheet__hint">{{ $t('trade.presetPriorityHint') }}</p>
       <div class="preset-sheet__chips">
         <span
           v-for="p in priorityOptions"
@@ -132,6 +143,11 @@ export default {
         { value: 1, label: isEn ? 'Fast' : '快速' },
         { value: 2, label: isEn ? 'Turbo' : '极速' }
       ]
+    },
+    presetCaption() {
+      const name = this.settingName || 'P1'
+      const chain = String(this.chain || '').trim()
+      return chain ? `${name} · ${chain.toUpperCase()}` : name
     },
     effectiveSlippage() {
       const v = this.customSlippage !== '' ? Number(this.customSlippage) : this.slippage
@@ -265,13 +281,45 @@ export default {
   }
   &__head {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
   }
+  &__heading {
+    min-width: 0;
+  }
   &__title {
+    display: block;
     font-size: 32px;
     font-weight: 600;
     color: var(--text-primary);
+  }
+  &__sub {
+    display: block;
+    margin-top: 6px;
+    font-size: 22px;
+    color: var(--text-tertiary);
+  }
+  &__label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  &__value {
+    font-size: 26px;
+    font-weight: 600;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+  }
+  &__hint {
+    margin: 8px 0 0;
+    font-size: 22px;
+    line-height: 1.4;
+    color: var(--text-tertiary);
+  }
+  &__copy {
+    min-width: 0;
+    padding-right: 24px;
   }
   &__close {
     display: flex;

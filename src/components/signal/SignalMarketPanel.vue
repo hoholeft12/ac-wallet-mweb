@@ -2,65 +2,42 @@
   <section class="market">
     <div class="market__entries">
       <div v-for="e in entries" :key="e.key" class="market__entry" @click="onEntry(e)">
-        <span class="market__entry-icon" :class="`is-${e.key}`" v-html="e.icon" />
+        <img class="market__entry-icon" :src="e.icon" alt="" />
         <span class="market__entry-label">{{ e.label }}</span>
       </div>
     </div>
 
     <home-board-panel ref="board" :sticky-top="96" @token="$emit('token', $event)" />
-
-    <signal-preview-sheet v-model:show="sheetShow" :type="sheetType" @token="onSheetToken" />
-    <us-stocks-sheet v-model:show="usStocksShow" />
   </section>
 </template>
 
 <script>
 import HomeBoardPanel from '@/components/home/HomeBoardPanel.vue'
-import SignalPreviewSheet from './SignalPreviewSheet.vue'
-import UsStocksSheet from './UsStocksSheet.vue'
-
-const ICONS = {
-  resonance:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="2.2"/><path d="M7.6 7.6a6.2 6.2 0 0 0 0 8.8M16.4 7.6a6.2 6.2 0 0 1 0 8.8M4.6 4.6a10.4 10.4 0 0 0 0 14.8M19.4 4.6a10.4 10.4 0 0 1 0 14.8"/></svg>',
-  smart:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.5 6.8 19.2l1-5.9L3.5 9.2l5.9-.8z"/></svg>',
-  stock:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 4 8-9"/><path d="M15 7h5v5"/></svg>'
-}
+import iconResonance from '@/assets/images/signal/entry_signal_dark.svg'
+import iconSmart from '@/assets/images/signal/entry_smart_money_dark.svg'
+import iconStock from '@/assets/images/signal/entry_us_stock_dark.svg'
 
 export default {
   name: 'SignalMarketPanel',
-  components: { HomeBoardPanel, SignalPreviewSheet, UsStocksSheet },
+  components: { HomeBoardPanel },
   emits: ['token'],
-  data() {
-    return {
-      sheetShow: false,
-      sheetType: 'resonance',
-      usStocksShow: false
-    }
-  },
   computed: {
     entries() {
       return [
-        { key: 'resonance', label: this.$t('signal.resonance'), icon: ICONS.resonance },
-        { key: 'smart', label: this.$t('signal.smartMoney'), icon: ICONS.smart },
-        { key: 'stock', label: this.$t('signal.usStocks'), icon: ICONS.stock }
+        { key: 'resonance', label: this.$t('signal.resonance'), icon: iconResonance },
+        { key: 'smart', label: this.$t('signal.smartMoney'), icon: iconSmart },
+        { key: 'stock', label: this.$t('signal.usStocks'), icon: iconStock }
       ]
     }
   },
   methods: {
     onEntry(e) {
-      if (e.key === 'stock') {
-        this.usStocksShow = true
-        return
-      }
-      this.sheetType = e.key
-      this.sheetShow = true
-    },
-    onSheetToken(t) {
-      if (!t || !t.chain || !t.address) return
-      this.sheetShow = false
-      this.$emit('token', t)
+      const path = {
+        resonance: '/signal/resonance',
+        smart: '/signal/smart-money',
+        stock: '/us-stocks'
+      }[e.key]
+      if (path) this.$router.push(path)
     },
     refresh() {
       const b = this.$refs.board
@@ -89,22 +66,11 @@ export default {
     border-radius: 32px;
   }
   &__entry-icon {
-    display: flex;
     flex-shrink: 0;
     width: 40px;
     height: 40px;
     margin-right: 10px;
-    color: var(--accent);
-    &.is-smart {
-      color: #fa9d3b;
-    }
-    &.is-stock {
-      color: #5b8def;
-    }
-    :deep(svg) {
-      width: 100%;
-      height: 100%;
-    }
+    object-fit: contain;
   }
   &__entry-label {
     overflow: hidden;

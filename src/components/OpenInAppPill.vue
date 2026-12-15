@@ -57,6 +57,7 @@ export default {
     positionClass() {
       const name = this.$route && this.$route.name
       if (name === 'Trade') return 'is-above-tradebar'
+      if (name === 'TokenDetail') return 'is-above-tokenbar'
       if (this.$route && this.$route.meta && this.$route.meta.hideTabBar) return 'is-bottom'
       return 'is-above-tabbar'
     }
@@ -96,11 +97,15 @@ export default {
   white-space: nowrap;
 
   &.is-above-tabbar {
-    bottom: calc(var(--tabbar-height) + var(--safe-bottom) + 20px);
+    bottom: calc(var(--tabbar-height) + var(--safe-bottom) + 48px);
   }
 
   &.is-above-tradebar {
-    bottom: calc(var(--tabbar-height) + var(--safe-bottom) + 124px);
+    bottom: calc(var(--tabbar-height) + var(--safe-bottom) + 152px);
+  }
+
+  &.is-above-tokenbar {
+    bottom: calc(var(--safe-bottom) + 140px);
   }
 
   &.is-bottom {

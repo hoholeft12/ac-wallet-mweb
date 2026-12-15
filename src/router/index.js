@@ -21,11 +21,44 @@ const routes = [
   { path: '/receive', name: 'Receive', component: () => import('@/views/Receive.vue'), meta: { title: '接收', hideTabBar: true } },
   { path: '/send', name: 'Send', component: () => import('@/views/Send.vue'), meta: { title: '发送', hideTabBar: true } },
   { path: '/history', name: 'History', component: () => import('@/views/History.vue'), meta: { title: '历史记录', hideTabBar: true } },
+  { path: '/profile/wallet', name: 'WalletManage', component: () => import('@/views/WalletManage.vue'), meta: { title: '钱包管理', hideTabBar: true } },
+  { path: '/profile/invite', name: 'Invite', component: () => import('@/views/Invite.vue'), meta: { title: '邀请返佣', hideTabBar: true } },
+  { path: '/profile/trade-presets', name: 'TradePresets', component: () => import('@/views/TradePresets.vue'), meta: { title: '交易预设', hideTabBar: true } },
   {
     path: '/token/:chain/:address',
     name: 'TokenDetail',
     component: () => import('@/views/TokenDetail.vue'),
     meta: { title: '代币详情', hideTabBar: true }
+  },
+  {
+    path: '/signal/resonance',
+    name: 'ResonanceSignal',
+    component: () => import('@/views/signal/ResonanceSignalPage.vue'),
+    meta: { title: '信号共振', hideTabBar: true }
+  },
+  {
+    path: '/signal/smart-money/follows',
+    name: 'SmartMoneyFollows',
+    component: () => import('@/views/signal/SmartMoneyFollowsPage.vue'),
+    meta: { title: '我的关注', hideTabBar: true }
+  },
+  {
+    path: '/signal/smart-money/:chain/:address',
+    name: 'SmartMoneyDetail',
+    component: () => import('@/views/signal/SmartMoneyDetailPage.vue'),
+    meta: { title: '聪明钱', hideTabBar: true }
+  },
+  {
+    path: '/signal/smart-money',
+    name: 'SmartMoney',
+    component: () => import('@/views/signal/SmartMoneyPage.vue'),
+    meta: { title: '聪明钱', hideTabBar: true }
+  },
+  {
+    path: '/us-stocks',
+    name: 'UsStocks',
+    component: () => import('@/views/signal/UsStockPage.vue'),
+    meta: { title: '美股', hideTabBar: true }
   },
   { path: '/:pathMatch(.*)*', redirect: '/' }
 ]

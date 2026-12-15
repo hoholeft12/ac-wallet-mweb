@@ -3,8 +3,8 @@
     <!-- Top bar (Flutter _TokenDetailAppBar) -->
     <header class="page-token__nav">
       <span class="page-token__back" @click="goBack">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M15 18l-6-6 6-6" />
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M14.5 5.5L7.5 12l7 6.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </span>
       <div class="page-token__avatar">
@@ -23,20 +23,22 @@
         </div>
       </div>
       <span class="page-token__icon" :class="{ 'is-fav': favorite }" @click="toggleFavorite">
-        <svg viewBox="0 0 24 24">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path
-            d="M12 3.2l2.6 5.5 6 .8-4.4 4.1 1.1 5.9L12 16.6l-5.3 2.9 1.1-5.9-4.4-4.1 6-.8z"
-            :fill="favorite ? '#FA9D3B' : 'none'"
-            :stroke="favorite ? '#FA9D3B' : 'currentColor'"
+            d="M12 3.6l1.85 4.55 4.95.42-3.76 3.22 1.14 4.85L12 14.3l-4.18 2.34 1.14-4.85L5.2 8.57l4.95-.42L12 3.6z"
+            :fill="favorite ? 'currentColor' : 'none'"
+            stroke="currentColor"
             stroke-width="1.6"
             stroke-linejoin="round"
           />
         </svg>
       </span>
       <span class="page-token__icon" @click="share">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 15V3.5M7.5 8L12 3.5 16.5 8" />
-          <path d="M5 12.5v6.5a1.5 1.5 0 001.5 1.5h11a1.5 1.5 0 001.5-1.5v-6.5" />
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="7" cy="12" r="2.1" stroke="currentColor" stroke-width="1.8" />
+          <circle cx="17" cy="7" r="2.1" stroke="currentColor" stroke-width="1.8" />
+          <circle cx="17" cy="17" r="2.1" stroke="currentColor" stroke-width="1.8" />
+          <path d="M9 11.2l6-3.1M9 12.8l6 3.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
         </svg>
       </span>
     </header>
@@ -66,16 +68,71 @@
       <!-- Parent Tab 0: 行情 -->
       <div v-show="parentTab === 'market'" class="page-token__market">
         <section class="price">
-          <div class="price__main">
-            <div class="price__label">{{ $t('trade.price') }}</div>
-            <div class="price__value">{{ priceText }}</div>
-            <div class="price__change" :class="changeTrend">{{ changeText }}</div>
-          </div>
-          <div class="price__stats">
-            <div v-for="s in stats" :key="s.key" class="price__stat">
-              <span class="price__stat-label">{{ s.label }}</span>
-              <span class="price__stat-value">{{ s.value }}</span>
+          <div class="price__row">
+            <div class="price__main">
+              <button type="button" class="price__toggle" @click="showPrice = !showPrice">
+                <span>{{ showPrice ? $t('trade.price') : $t('trade.mcap') }}</span>
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M7 8h10l-2.2-2.2M17 16H7l2.2 2.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+              <div class="price__value">{{ headlineText }}</div>
+              <div class="price__change" :class="changeTrend">{{ changeText }}</div>
+              <div v-if="socialLinks.length || securityChip" class="price__chips">
+                <span v-if="socialLinks.length" class="social-chip">
+                  <a
+                    v-for="link in socialLinks"
+                    :key="link.name"
+                    class="social-chip__link"
+                    :href="link.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    :aria-label="link.name"
+                  >
+                    <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                      <template v-if="link.name === 'x'">
+                        <path d="M2.2 2.2l7.6 7.6M9.8 2.2L2.2 9.8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+                      </template>
+                      <template v-else-if="link.name === 'telegram'">
+                        <path d="M10.4 1.8L1.6 5.2l2.6 1 1 3 1.5-1.9 2.5 1.8z" stroke="currentColor" stroke-width="1" stroke-linejoin="round" />
+                      </template>
+                      <template v-else>
+                        <circle cx="6" cy="6" r="4.2" stroke="currentColor" stroke-width="1" />
+                        <path d="M1.8 6h8.4M6 1.8c1.5 1.3 1.5 7.1 0 8.4M6 1.8c-1.5 1.3-1.5 7.1 0 8.4" stroke="currentColor" stroke-width="1" />
+                      </template>
+                    </svg>
+                  </a>
+                </span>
+                <button
+                  v-if="securityChip"
+                  type="button"
+                  class="sec-chip"
+                  :class="securityChip.tone"
+                  @click="parentTab = 'security'"
+                >
+                  {{ securityChip.label }}
+                </button>
+              </div>
             </div>
+            <div class="price__stats">
+              <div v-for="s in stats" :key="s.key" class="price__stat">
+                <span class="price__stat-label">{{ s.label }}</span>
+                <span class="price__stat-value">{{ s.value }}</span>
+              </div>
+            </div>
+          </div>
+          <div class="capsules">
+            <span
+              v-for="c in capsules"
+              :key="c.key"
+              class="capsule"
+              :class="c.tone"
+              :title="c.title"
+            >
+              <i class="capsule__icon" v-html="capsuleIcon(c.icon)" />
+              <em class="capsule__title">{{ c.title }}</em>
+              <span class="capsule__value">{{ c.label }}</span>
+            </span>
           </div>
         </section>
 
@@ -205,12 +262,65 @@ import { goLogin } from '@/utils/loginRedirect'
 import { getToken } from '@/utils/request'
 import { copyText } from '@/utils/clipboard'
 import { chainIcon, chainLabel } from '@/utils/chain'
-import { formatAmount, formatPrice, formatSignedPercent, shortAddress, trendOf } from '@/utils/format'
+import { formatAmount, formatPercent, formatPrice, formatSignedPercent, shortAddress, trendOf } from '@/utils/format'
 import { klinePoolsOf, priceTopicOf, transactionTopicOf, windowSlot } from '@/utils/tokenRealtime'
 import wsClient from '@/utils/ws'
 
 const has = (v) => v !== null && v !== undefined && v !== ''
 const formatCount = (v) => (has(v) ? formatAmount(v, { prefix: '' }) : '--')
+const pick = (obj, keys) => {
+  if (!obj) return null
+  for (const key of keys) {
+    if (has(obj[key])) return obj[key]
+  }
+  return null
+}
+const pctLabel = (raw) => {
+  if (!has(raw)) return ''
+  let text = String(raw).trim()
+  if (!text) return ''
+  if (text.endsWith('%')) text = text.slice(0, -1).trim()
+  const formatted = formatPercent(text, { sign: false })
+  return formatted === '--' ? '' : formatted
+}
+const creatorStatus = (raw) => {
+  const v = String(raw || '').trim().toLowerCase()
+  if (!v) return ''
+  if (v === 'buy' || v === 'add' || v === 'jc' || v === 'increase') return 'buy'
+  if (v === 'sell' || v === 'reduce' || v === 'xc' || v === 'decrease') return 'sell'
+  if (v === 'clear' || v === 'cc' || v === 'exit' || v === 'sold') return 'clear'
+  return ''
+}
+const socialField = (detail, keys) => {
+  const bags = [detail, detail && detail.links, detail && detail.socials, detail && detail.social]
+  for (const bag of bags) {
+    if (!bag || typeof bag !== 'object') continue
+    for (const key of keys) {
+      if (has(bag[key])) return String(bag[key]).trim()
+    }
+  }
+  return ''
+}
+const externalUrl = (raw) => {
+  const text = String(raw || '').trim()
+  if (!text) return ''
+  if (/^https?:\/\//i.test(text)) return text
+  return `https://${text}`
+}
+const CAPSULE_ICONS = {
+  top10:
+    '<svg viewBox="0 0 12 12" fill="none"><circle cx="4.2" cy="4" r="1.5" stroke="currentColor" stroke-width="1"/><path d="M1.6 10c0-1.5 1.1-2.4 2.6-2.4s2.6.9 2.6 2.4" stroke="currentColor" stroke-width="1" stroke-linecap="round"/><circle cx="8.3" cy="4.5" r="1.15" stroke="currentColor" stroke-width="1"/><path d="M8 7.4c1.3 0 2.3.8 2.3 2.1" stroke="currentColor" stroke-width="1" stroke-linecap="round"/></svg>',
+  dev:
+    '<svg viewBox="0 0 12 12" fill="none"><path d="M2 9.2V4.2l2.2 1.7L6 2.4l1.8 3.5L10 4.2v5" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/></svg>',
+  holders:
+    '<svg viewBox="0 0 12 12" fill="none"><circle cx="6" cy="4" r="1.7" stroke="currentColor" stroke-width="1"/><path d="M2.2 10.2c.3-1.9 1.8-3 3.8-3s3.5 1.1 3.8 3" stroke="currentColor" stroke-width="1" stroke-linecap="round"/></svg>',
+  smart:
+    '<svg viewBox="0 0 12 12" fill="none"><path d="M6.6 1.2L2.6 6.6h2.8L5.2 10.8l4.2-5.6H6.6L6.6 1.2z" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/></svg>',
+  insider:
+    '<svg viewBox="0 0 12 12" fill="none"><path d="M1.2 6s1.7-3.2 4.8-3.2S10.8 6 10.8 6 9.1 9.2 6 9.2 1.2 6 1.2 6z" stroke="currentColor" stroke-width="1"/><circle cx="6" cy="6" r="1.2" stroke="currentColor" stroke-width="1"/></svg>',
+  sniper:
+    '<svg viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="3.2" stroke="currentColor" stroke-width="1"/><path d="M6 1.2v2M6 8.8v2M1.2 6h2M8.8 6h2" stroke="currentColor" stroke-width="1" stroke-linecap="round"/></svg>'
+}
 const formatHolderCount = (count) => {
   if (count >= 1000000) {
     const v = count / 1000000
@@ -246,7 +356,10 @@ export default {
       favorite: false,
       favBusy: false,
       livePrice: null,
+      showPrice: true,
       holderTotal: null,
+      holderCounts: null,
+      holderTop10: null,
       holderListCount: 0,
       holderApiTotal: null,
       holderCountReady: false,
@@ -299,6 +412,20 @@ export default {
       const p = has(this.livePrice) ? this.livePrice : this.detail && this.detail.last_price_usd
       return formatPrice(p)
     },
+    marketCapValue() {
+      const d = this.detail || {}
+      const cap = d.market_cap
+      const base = Number(d.last_price_usd)
+      const price = Number(has(this.livePrice) ? this.livePrice : d.last_price_usd)
+      if (has(cap) && base > 0 && price > 0 && price !== base) return String((Number(cap) * price) / base)
+      if (has(cap)) return cap
+      const supply = Number(d.circulating_supply || d.total_supply)
+      if (price > 0 && supply > 0) return String(supply * price)
+      return null
+    },
+    headlineText() {
+      return this.showPrice ? this.priceText : formatAmount(this.marketCapValue)
+    },
     change24h() {
       const slot = windowSlot(this.detail && this.detail.windows, '24h')
       return has(slot.price_change) ? slot.price_change : this.detail && this.detail.price_change_24h
@@ -312,16 +439,99 @@ export default {
     stats() {
       const d = this.detail || {}
       const w24 = windowSlot(d.windows, '24h')
-      const holders = this.holderTotal ?? d.holder_count
-      const supply = Number(d.circulating_supply || d.total_supply)
-      const marketCap =
-        has(this.livePrice) && supply > 0 ? String(supply * Number(this.livePrice)) : d.market_cap
+      const volume = has(d.volume_24h) ? d.volume_24h : w24.volume
+      const lead = this.showPrice
+        ? { key: 'mc', label: this.$t('trade.mcap'), value: formatAmount(this.marketCapValue) }
+        : { key: 'px', label: this.$t('trade.price'), value: this.priceText }
       return [
-        { key: 'mc', label: this.$t('trade.mcap'), value: formatAmount(marketCap) },
+        lead,
+        { key: 'vol', label: this.$t('trade.vol24h'), value: formatAmount(volume) },
         { key: 'liq', label: this.$t('trade.liquidity'), value: formatAmount(d.liquidity) },
-        { key: 'vol', label: this.$t('trade.vol24h'), value: formatAmount(has(d.volume_24h) ? d.volume_24h : w24.volume) },
-        { key: 'holders', label: this.$t('trade.holders'), value: formatCount(holders) }
+        { key: 'tx', label: this.$t('trade.tx24h'), value: this.txCountText }
       ]
+    },
+    txCountText() {
+      const d = this.detail || {}
+      const w24 = windowSlot(d.windows, '24h')
+      const buy = w24.buy_count
+      const sell = w24.sell_count
+      if (has(buy) || has(sell)) return formatCount((Number(buy) || 0) + (Number(sell) || 0))
+      if (has(w24.tx_count)) return formatCount(w24.tx_count)
+      const root = pick(d, ['tx_count_24h', 'tx_count'])
+      return formatCount(root)
+    },
+    socialLinks() {
+      const d = this.detail || {}
+      const links = [
+        { name: 'x', url: externalUrl(socialField(d, ['twitter_url', 'twitter'])) },
+        { name: 'telegram', url: externalUrl(socialField(d, ['telegram_url', 'telegram'])) },
+        { name: 'web', url: externalUrl(socialField(d, ['website_url', 'website'])) }
+      ]
+      return links.filter((link) => link.url)
+    },
+    securityChip() {
+      const d = this.detail || {}
+      const security = d.security
+      const hasSecurity = !!(security && typeof security === 'object' && Object.keys(security).length)
+      if (d.security_status === 'pending' && !hasSecurity) {
+        return { label: this.$t('trade.securityPending'), tone: 'is-muted' }
+      }
+      if (!hasSecurity) return null
+      const risky = !!(
+        security.is_honeypot ||
+        security.cannot_buy ||
+        security.cannot_sell_all ||
+        security.non_transferable ||
+        security.self_destruct
+      )
+      return risky
+        ? { label: this.$t('trade.securityWarning'), tone: 'is-danger' }
+        : { label: this.$t('trade.securityPassed'), tone: 'is-ok' }
+    },
+    capsules() {
+      const d = this.detail || {}
+      const top = pctLabel(
+        pick(d, ['top10_holder_percent', 'top10_holder_rate', 'top10_holder_perc']) || this.holderTop10
+      )
+      const dev = this.devCapsule
+      const holders = this.holderCapsuleLabel
+      const smart = this.rateCapsule(
+        ['smart_holdings_percentage', 'smart_money_hold_percent', 'smart_hold_percent', 'smart_money_rate'],
+        'smart'
+      )
+      const insider = this.rateCapsule(
+        ['insider_holdings_percentage', 'insider_hold_percent', 'insider_rate'],
+        'insider'
+      )
+      const sniper = this.rateCapsule(
+        ['sniper_holdings_percentage', 'sniper_hold_percent', 'sniper_rate'],
+        'sniper'
+      )
+      return [
+        { key: 'top10', icon: 'top10', title: this.$t('trade.metricTop10'), label: top || '--', tone: top ? 'is-ok' : 'is-muted' },
+        { key: 'dev', icon: 'dev', title: this.$t('trade.metricDev'), label: dev.label, tone: dev.tone },
+        { key: 'holders', icon: 'holders', title: this.$t('trade.holders'), label: holders, tone: holders === '--' ? 'is-muted' : '' },
+        { key: 'smart', icon: 'smart', title: this.$t('trade.metricSmart'), label: smart.label, tone: smart.success ? 'is-ok' : 'is-muted' },
+        { key: 'insider', icon: 'insider', title: this.$t('trade.metricInsider'), label: insider.label, tone: insider.success ? 'is-ok' : 'is-muted' },
+        { key: 'sniper', icon: 'sniper', title: this.$t('trade.metricSniper'), label: sniper.label, tone: sniper.success ? 'is-ok' : 'is-muted' }
+      ]
+    },
+    devCapsule() {
+      const status = creatorStatus(pick(this.detail, ['creator_status', 'dev_status']))
+      if (status === 'buy') return { label: this.$t('trade.devBuy'), tone: 'is-ok' }
+      if (status === 'sell') return { label: this.$t('trade.devSell'), tone: 'is-danger' }
+      if (status === 'clear') return { label: this.$t('trade.devClear'), tone: 'is-warn' }
+      return { label: '--', tone: 'is-muted' }
+    },
+    holderCapsuleLabel() {
+      const hc = this.holdersTabCount
+      if (hc !== null && hc !== undefined && !Number.isNaN(Number(hc))) return formatHolderCount(Number(hc))
+      if (has(this.holderTotal)) return formatHolderCount(Number(this.holderTotal))
+      const detailCount = this.detail && this.detail.holder_count
+      if (has(detailCount)) return formatHolderCount(Number(detailCount))
+      const all = this.holderCounts && this.holderCounts.all
+      if (has(all)) return formatHolderCount(Number(all))
+      return '--'
     },
     klinePools() {
       return klinePoolsOf(this.detail)
@@ -374,6 +584,18 @@ export default {
     this.unsubWs()
   },
   methods: {
+    capsuleIcon(name) {
+      return CAPSULE_ICONS[name] || ''
+    },
+    rateCapsule(keys, countKey) {
+      const percent = pctLabel(pick(this.detail, keys))
+      if (percent) return { label: percent, success: true }
+      const count = this.holderCounts && this.holderCounts[countKey]
+      if (count === 0 || (has(count) && Number(count) > 0)) {
+        return { label: String(count), success: Number(count) > 0 }
+      }
+      return { label: '--', success: false }
+    },
     goBack() {
       if (window.history.length > 1) this.$router.back()
       else this.$router.replace('/')
@@ -384,7 +606,10 @@ export default {
       this.logoBroken = false
       this.favorite = false
       this.livePrice = null
+      this.showPrice = true
       this.holderTotal = null
+      this.holderCounts = null
+      this.holderTop10 = null
       this.holderListCount = 0
       this.holderApiTotal = null
       this.holderCountReady = false
@@ -462,6 +687,8 @@ export default {
         this.holderApiTotal = apiTotal
         this.holderCountReady = true
         this.holderTotal = apiTotal
+        this.holderCounts = data.counts || null
+        if (has(data.top10_holder_percent)) this.holderTop10 = data.top10_holder_percent
       } catch (e) {
         // tab label falls back to detail.holder_count
       }
@@ -523,10 +750,7 @@ export default {
       this.$router.push({ path: '/trade', query: { chain: this.chain, address: this.address } })
     },
     openQuick(side) {
-      if (!getToken()) {
-        goLogin(this.$router, this.$route.fullPath)
-        return
-      }
+      // Guest can preview the sheet; submit still redirects to login.
       this.quickSide = side
       this.quickOpen = true
     }
@@ -561,8 +785,8 @@ export default {
     cursor: pointer;
     flex-shrink: 0;
     svg {
-      width: 40px;
-      height: 40px;
+      width: 36px;
+      height: 36px;
       display: block;
     }
   }
@@ -660,9 +884,12 @@ export default {
     cursor: pointer;
     flex-shrink: 0;
     svg {
-      width: 40px;
-      height: 40px;
+      width: 36px;
+      height: 36px;
       display: block;
+    }
+    &.is-fav {
+      color: var(--warning);
     }
   }
   &__state {
@@ -723,28 +950,44 @@ export default {
 }
 
 .price {
-  display: flex;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 24px 32px 16px;
+  padding: 24px 32px 8px;
+  &__row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
   &__main {
+    flex: 1;
     min-width: 0;
   }
-  &__label {
-    font-size: 22px;
+  &__toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    background: transparent;
     color: var(--text-tertiary);
+    font-size: 22px;
+    line-height: 32px;
+    cursor: pointer;
+    svg {
+      width: 28px;
+      height: 28px;
+      display: block;
+    }
   }
   &__value {
-    margin-top: 6px;
-    font-size: 46px;
-    font-weight: 700;
+    margin-top: 8px;
+    font-size: 48px;
+    font-weight: 600;
     color: var(--text-primary);
-    line-height: 54px;
+    line-height: 64px;
     font-variant-numeric: tabular-nums;
   }
   &__change {
-    margin-top: 8px;
-    font-size: 26px;
+    margin-top: 4px;
+    font-size: 24px;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     &.up {
@@ -757,27 +1000,138 @@ export default {
       color: var(--text-tertiary);
     }
   }
+  &__chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 16px;
+  }
   &__stats {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 14px 28px;
-    align-content: center;
+    width: 276px;
     flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
   }
   &__stat {
     display: flex;
-    flex-direction: column;
-    align-items: flex-end;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     &-label {
-      font-size: 20px;
+      max-width: 132px;
+      font-size: 22px;
+      line-height: 28px;
       color: var(--text-tertiary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     &-value {
-      margin-top: 4px;
+      min-width: 0;
       font-size: 24px;
       font-weight: 500;
+      line-height: 32px;
       color: var(--text-primary);
+      text-align: right;
       font-variant-numeric: tabular-nums;
+    }
+  }
+}
+
+.social-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  &__link {
+    display: flex;
+    color: var(--text-primary);
+    svg {
+      width: 24px;
+      height: 24px;
+      display: block;
+    }
+  }
+}
+
+.sec-chip {
+  height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--bg-card);
+  font-size: 20px;
+  line-height: 44px;
+  color: var(--text-primary);
+  cursor: pointer;
+  &.is-ok {
+    color: var(--up);
+  }
+  &.is-danger {
+    color: var(--down);
+  }
+  &.is-muted {
+    color: var(--text-tertiary);
+  }
+}
+
+.capsules {
+  display: flex;
+  gap: 8px;
+  margin-top: 24px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 20px;
+  line-height: 28px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  &.is-ok {
+    color: var(--up);
+  }
+  &.is-danger {
+    color: var(--down);
+  }
+  &.is-warn {
+    color: var(--warning);
+  }
+  &.is-muted {
+    color: var(--text-tertiary);
+  }
+  &__title {
+    font-style: normal;
+    font-size: 18px;
+    color: var(--text-tertiary);
+  }
+  &__value {
+    font-weight: 500;
+  }
+  &__icon {
+    display: flex;
+    width: 24px;
+    height: 24px;
+    :deep(svg) {
+      width: 24px;
+      height: 24px;
+      display: block;
     }
   }
 }

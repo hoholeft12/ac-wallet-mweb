@@ -173,20 +173,6 @@
       </div>
     </div>
 
-    <!-- Quote preview -->
-    <section class="quote">
-      <div class="quote__head">
-        <span class="quote__title">{{ isEn ? 'Quote' : '报价' }}</span>
-        <span v-if="quoting" class="quote__tag"><van-loading size="12" color="#8C8C8C" /> {{ isEn ? 'Quoting...' : '询价中' }}</span>
-        <span v-else-if="quote" class="quote__tag is-live">{{ isEn ? 'Live Quote' : '实时报价' }}</span>
-        <span v-else class="quote__tag">{{ referenceHint }}</span>
-      </div>
-      <div v-for="r in quoteRows" :key="r.label" class="kv kv--quote">
-        <span class="kv__label">{{ r.label }}</span>
-        <span class="kv__value">{{ r.value }}</span>
-      </div>
-    </section>
-
     <div class="spot__divider" />
     <trade-order-list ref="orders" :token="address" />
 
@@ -500,30 +486,6 @@ export default {
     estimateText() {
       return this.estimate ? `${displayAmount(this.estimate.out)} ${this.outSymbol}` : `-- ${this.outSymbol}`
     },
-    referenceHint() {
-      if (this.orderMode === 'limit') return this.isEn ? 'Limit Estimate' : '限价估算'
-      if (!getToken()) return this.isEn ? 'Est. · Login for live quote' : '参考估算 · 登录后实时询价'
-      return this.quoteError ? (this.isEn ? 'Est. · Quote failed' : '参考估算 · 询价失败') : (this.isEn ? 'Estimate' : '参考估算')
-    },
-    quoteRows() {
-      const e = this.estimate
-      const tokenPrice = this.effectiveTokenPrice
-      const payPrice = Number(this.payAsset && this.payAsset.price)
-      const rate = tokenPrice > 0 && payPrice > 0 ? tokenPrice / payPrice : NaN
-      return [
-        {
-          label: this.isBuy ? (this.isEn ? 'Est. Receive' : '预计得到') : (this.isEn ? 'Est. Receive' : '预计收到'),
-          value: e ? `${displayAmount(e.out)} ${this.outSymbol}` : '--'
-        },
-        { label: this.isEn ? 'Min Received' : '最少得到', value: e ? `${displayAmount(e.min)} ${this.outSymbol}` : '--' },
-        { label: this.isEn ? 'Pay Value' : '支付价值', value: e && e.usd > 0 ? formatAmount(e.usd) : '--' },
-        {
-          label: this.isEn ? 'Ref. Price' : '参考价格',
-          value: isFinite(rate) ? `1 ${this.token.symbol || '--'} ≈ ${displayAmount(rate)} ${this.paySymbol}` : '--'
-        },
-        { label: this.isEn ? 'Fee' : '手续费', value: this.feeText }
-      ]
-    },
     availableRaw() {
       if (!this.balances || !this.inAsset) return null
       return balanceOf(this.balances, this.inAsset)
@@ -543,7 +505,7 @@ export default {
     stats() {
       const d = this.detail || {}
       return [
-        { label: this.$t('trade.marketCap'), value: formatAmount(d.market_cap) },
+        { label: this.$t('trade.mcap'), value: formatAmount(d.market_cap) },
         { label: this.$t('trade.vol24h'), value: formatAmount(d.volume_24h) },
         { label: this.$t('trade.liquidity'), value: formatAmount(d.liquidity) },
         { label: this.$t('trade.holders'), value: formatCount(d.holder_count) }
@@ -1504,9 +1466,6 @@ export default {
     font-variant-numeric: tabular-nums;
     text-align: right;
   }
-  &--quote {
-    margin-top: 12px;
-  }
 }
 
 .preset {
@@ -1578,32 +1537,4 @@ export default {
   }
 }
 
-.quote {
-  margin: 28px 32px 0;
-  padding: 24px;
-  border-radius: 20px;
-  background: var(--bg-card);
-  &__head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--border);
-  }
-  &__title {
-    font-size: 26px;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-  &__tag {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 20px;
-    color: var(--text-tertiary);
-    &.is-live {
-      color: var(--accent);
-    }
-  }
-}
 </style>

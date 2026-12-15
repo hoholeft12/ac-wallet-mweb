@@ -23,3 +23,23 @@ export const getSmartSignal = (params, config = {}) =>
  */
 export const getUsStocksBoard = (params, config = {}) =>
   request({ url: '/board/us-stocks', method: 'GET', params, ...config })
+
+/** 共振排行横条。params: { chain }。data 为数组，最多 20 条。 */
+export const getResonanceRank = (params, config = {}) =>
+  request({ url: '/tools/resonance/rank', method: 'GET', params, ...config })
+
+/** 交易员概览。params: { chain, trader_address }。 */
+export const getTraderSummary = (params, config = {}) =>
+  request({ url: '/trader/summary', method: 'GET', params, ...config })
+
+/** 已关注的聪明钱。需登录。data: { list }。 */
+export const getSmartMoneyFollows = (config = {}) =>
+  request({ url: '/user/smart-money/follows', method: 'GET', ...config })
+
+/** 关注。body: { chain, address, note? }。需登录。 */
+export const followSmartMoney = (data, config = {}) =>
+  request({ url: '/user/smart-money/follows', method: 'POST', data, ...config })
+
+/** 取消关注。body: { chain, address }。需登录。 */
+export const unfollowSmartMoney = (data, config = {}) =>
+  request({ url: '/user/smart-money/follows', method: 'DELETE', data, ...config })

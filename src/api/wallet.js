@@ -1,7 +1,11 @@
 import request from '@/utils/request'
 import { decryptMnemonic, generateMnemonicEphemeralKeyPair } from '@/utils/mnemonicCrypto'
+import { flattenWalletRows } from '@/utils/walletRows'
 
-/** 托管钱包列表，data: [{ id, group_id, name, chain, address, ... }] */
+/**
+ * 托管钱包列表。
+ * `data` 可能是钱包数组，也可能是按组聚合的 `{ [group_id]: wallet[] }`。
+ */
 export const getWallets = (config = {}) => request({ url: '/wallet', method: 'GET', ...config })
 
 /**
@@ -41,13 +45,16 @@ export async function fetchDecryptedMnemonic(groupId, config = {}) {
 
 /**
  * 从 GET /wallet 列表里挑出用于导出助记词的 group_id 与主地址。
+ * `list` 可以是钱包数组，或 `{ [group_id]: wallet[] }`。
  */
 export function pickWalletGroup(list) {
-  const rows = Array.isArray(list) ? list : []
+  const rows = flattenWalletRows(list)
   if (!rows.length) return null
-  const first = rows[0]
-  const groupId = first.group_id || first.groupId || first.id
-  const address = first.address || ''
+  const first = rows.find((w) => w.group_id && w.address) || rows.find((w) => w.group_id) || rows[0]
+  const groupId = first.group_id || first.id
+  const same = groupId ? rows.filter((w) => String(w.group_id || w.id) === String(groupId)) : rows
+  const withAddress = same.find((w) => w.address) || first
+  const address = withAddress.address || ''
   const name = first.name || 'Wallet 1'
   return groupId ? { groupId, address, name, rows } : null
 }

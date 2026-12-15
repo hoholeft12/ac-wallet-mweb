@@ -1,5 +1,6 @@
 import { getTradeSettings, getWallets } from '@/api/trade'
 import { getToken } from '@/utils/request'
+import { flattenWalletRows } from '@/utils/walletRows'
 
 export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
 export const WSOL_MINT = 'So11111111111111111111111111111111111111112'
@@ -627,28 +628,53 @@ export function tpslRulesIssue(rules) {
 let walletsPromise = null
 let walletsToken = ''
 
-/** Custodial wallets, cached per login token */
-export function loadWallets() {
-  const token = getToken()
-  if (!token) return Promise.resolve([])
-  if (walletsPromise && walletsToken === token) return walletsPromise
-  walletsToken = token
-  walletsPromise = getWallets({ silent: true })
-    .then((res) => (res && res.ok && Array.isArray(res.data) ? res.data : []))
-    .catch(() => [])
-    .then((list) => {
-      if (!list.length) walletsPromise = null
-      return list
-    })
-  return walletsPromise
+/** Drop the in-memory GET /wallet cache so the next loadWallets() hits the network. */
+export function forgetWalletsCache() {
+  walletsPromise = null
+  walletsToken = ''
 }
 
-/** Wallet address for a chain; EVM chains share one address so fall back to any EVM wallet */
+/**
+ * Custodial wallets, cached per login token.
+ * GET /wallet `data` may be a flat array or `{ [group_id]: wallet[] }`; both become a flat list.
+ * An empty result clears the cache so a later retry is not stuck on [].
+ */
+export function loadWallets() {
+  const token = getToken()
+  if (!token) {
+    forgetWalletsCache()
+    return Promise.resolve([])
+  }
+  if (walletsPromise && walletsToken === token) return walletsPromise
+  walletsToken = token
+  const pending = getWallets({ silent: true })
+    .then((res) => (res && res.ok ? flattenWalletRows(res.data) : []))
+    .catch(() => [])
+    .then((list) => {
+      if ((!list || !list.length) && walletsPromise === pending) forgetWalletsCache()
+      return list || []
+    })
+  walletsPromise = pending
+  return pending
+}
+
+/**
+ * Wallet address for a chain. EVM chains share one address, so a blank chain with a 0x address
+ * still counts as an EVM wallet. A blank chain with a non-0x address is only used for Solana.
+ */
 export function walletFor(wallets, chain) {
-  const c = String(chain || '').toLowerCase()
-  const exact = wallets.find((w) => String(w.chain || '').toLowerCase() === c)
+  const list = flattenWalletRows(wallets)
+  const c = String(chain || '').trim().toLowerCase()
+  if (!c) return ''
+  const exact = list.find((w) => w.address && String(w.chain || '').trim().toLowerCase() === c)
   if (exact) return exact.address
-  if (c === 'solana') return ''
-  const evm = wallets.find((w) => String(w.chain || '').toLowerCase() !== 'solana' && /^0x/i.test(w.address || ''))
+  if (c === 'solana') {
+    const blank = list.find((w) => w.address && !String(w.chain || '').trim() && !/^0x/i.test(w.address))
+    return blank ? blank.address : ''
+  }
+  const evm = list.find((w) => {
+    if (!w.address || !/^0x/i.test(w.address)) return false
+    return String(w.chain || '').trim().toLowerCase() !== 'solana'
+  })
   return evm ? evm.address : ''
 }

@@ -2,15 +2,17 @@
   <van-config-provider theme="dark" class="app-root">
     <router-view />
     <open-in-app-pill />
+    <profile-hub />
   </van-config-provider>
 </template>
 
 <script>
 import OpenInAppPill from '@/components/OpenInAppPill.vue'
+import ProfileHub from '@/components/profile/ProfileHub.vue'
 
 export default {
   name: 'App',
-  components: { OpenInAppPill }
+  components: { OpenInAppPill, ProfileHub }
 }
 </script>
 
