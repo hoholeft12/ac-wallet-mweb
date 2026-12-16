@@ -69,19 +69,10 @@ import { chainIcon, chainLabel } from '@/utils/chain'
 import { shortAddress } from '@/utils/format'
 import { ensureLogin } from '@/utils/profileHub'
 import { getToken } from '@/utils/request'
+import { flattenWalletRows } from '@/utils/walletRows'
 
 function asWalletRows(data) {
-  if (Array.isArray(data)) return data.filter((row) => row && typeof row === 'object')
-  if (!data || typeof data !== 'object') return []
-  const rows = []
-  Object.keys(data).forEach((key) => {
-    const value = data[key]
-    if (!Array.isArray(value)) return
-    value.forEach((row) => {
-      if (row && typeof row === 'object') rows.push({ ...row, group_id: row.group_id || key })
-    })
-  })
-  return rows
+  return flattenWalletRows(data)
 }
 
 function groupWallets(rows) {

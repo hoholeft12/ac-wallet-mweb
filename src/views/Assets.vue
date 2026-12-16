@@ -167,6 +167,7 @@ import AssetsCurve from '@/components/assets/AssetsCurve.vue'
 import { getBalances, getCurveRecords, getWallets } from '@/api/assets'
 import { buildTransferAssets, isPortfolioBaseToken, showPortfolioAsset } from '@/utils/transferAssets'
 import { openProfileHub } from '@/utils/profileHub'
+import { flattenWalletRows } from '@/utils/walletRows'
 import { getToken } from '@/utils/request'
 import { clearUserProfile, loadUserProfile, userProfileState } from '@/utils/userProfile'
 import { copyText } from '@/utils/clipboard'
@@ -219,8 +220,10 @@ function flatten(map) {
   const wallets = []
   const tokens = []
   Object.keys(map || {}).forEach((groupId) => {
-    const entries = map[groupId] || []
+    const raw = map[groupId]
+    const entries = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? [raw] : []
     entries.forEach((w) => {
+      if (!w || typeof w !== 'object') return
       wallets.push({
         id: w.id,
         group_id: w.group_id || groupId,
@@ -229,7 +232,7 @@ function flatten(map) {
         address: w.address,
         total: num(w.total)
       })
-      const assets = w.assets || []
+      const assets = Array.isArray(w.assets) ? w.assets : []
       assets.forEach((a, i) => {
         tokens.push({
           ...a,
@@ -452,7 +455,7 @@ export default {
         }
         this.balances = flat
       } else this.loadError = true
-      if (ok(wal) && Array.isArray(wal.value.data)) this.walletList = wal.value.data
+      if (ok(wal)) this.walletList = flattenWalletRows(wal.value.data)
       this.curve = ok(cur) && Array.isArray(cur.value.data) ? cur.value.data : []
       this.loaded = true
       this.loading = false
@@ -469,7 +472,7 @@ export default {
 
     needLogin() {
       if (this.loggedIn) return false
-      showToast(this.$t('common.loginFirst'))
+      this.goLogin()
       return true
     },
 

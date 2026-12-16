@@ -96,8 +96,10 @@ export function flattenBalanceBook(map) {
   const wallets = []
   const assets = []
   Object.keys(map || {}).forEach((groupId) => {
-    const group = map[groupId] || []
+    const raw = map[groupId]
+    const group = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? [raw] : []
     group.forEach((w) => {
+      if (!w || typeof w !== 'object') return
       const chain = String(w.chain || '').toLowerCase()
       if (!chain || !w.address) return
       wallets.push({

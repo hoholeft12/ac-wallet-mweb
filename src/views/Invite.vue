@@ -30,13 +30,20 @@
       </section>
 
       <section class="page-invite__stats">
-        <div v-for="item in stats" :key="item.key" class="page-invite__stat">
+        <div
+          v-for="item in stats"
+          :key="item.key"
+          class="page-invite__stat"
+          :class="{ 'is-action': item.key === 'claim' }"
+          @click="item.key === 'claim' && onClaim()"
+        >
           <div class="page-invite__stat-val">{{ item.value }}</div>
           <div class="page-invite__stat-label">{{ item.label }}</div>
         </div>
       </section>
 
       <p v-if="rebateError" class="page-invite__hint">{{ $t('profile.rebatePlaceholder') }}</p>
+      <p v-else class="page-invite__hint">{{ $t('profile.claimInApp') }}</p>
     </div>
   </div>
 </template>
@@ -46,6 +53,7 @@ import { showToast } from 'vant'
 import { getRebate } from '@/api/invite'
 import { copyText } from '@/utils/clipboard'
 import { formatNumber } from '@/utils/format'
+import { openAstraCoreApp } from '@/utils/openApp'
 import { ensureLogin } from '@/utils/profileHub'
 import { getToken } from '@/utils/request'
 import { loadUserProfile, userProfileState } from '@/utils/userProfile'
@@ -125,6 +133,10 @@ export default {
     },
     async copyLink() {
       showToast((await copyText(this.inviteLink)) ? this.$t('common.copySuccess') : this.$t('common.copyFailed'))
+    },
+    onClaim() {
+      showToast(this.$t('profile.claimInApp'))
+      openAstraCoreApp()
     }
   }
 }
@@ -235,6 +247,12 @@ export default {
     padding: 28px 24px;
     border-radius: 24px;
     background: var(--bg-card);
+    &.is-action {
+      cursor: pointer;
+      &:active {
+        opacity: 0.85;
+      }
+    }
   }
   &__stat-val {
     font-size: 32px;

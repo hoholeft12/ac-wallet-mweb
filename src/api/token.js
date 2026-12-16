@@ -40,6 +40,14 @@ export const getTokenTransactions = (chain, address, params, config = {}) =>
 export const getTokenPools = (chain, address, config = {}) =>
   request({ url: `${tokenPath(chain, address)}/pools`, method: 'GET', ...config })
 
+/**
+ * 自选列表（需登录）。
+ * params: { type: dex|perp, chain, sort_field(price|price_change), sort_order, offset, limit }
+ * data: { total, list } — 与榜单行字段对齐；涨跌可能在 statistic.price_change / price_change 嵌套里。
+ */
+export const getTokenFavorites = (params, config = {}) =>
+  request({ url: '/user/token-favorite', method: 'GET', params, ...config })
+
 /** 是否已收藏（需登录），data: boolean */
 export const getTokenFavorite = (chain, address, config = {}) =>
   request({ url: `/user/token-favorite/${chain}/${address}`, method: 'GET', silent: true, ...config })

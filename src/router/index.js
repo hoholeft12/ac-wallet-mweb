@@ -21,6 +21,12 @@ const routes = [
   { path: '/receive', name: 'Receive', component: () => import('@/views/Receive.vue'), meta: { title: '接收', hideTabBar: true } },
   { path: '/send', name: 'Send', component: () => import('@/views/Send.vue'), meta: { title: '发送', hideTabBar: true } },
   { path: '/history', name: 'History', component: () => import('@/views/History.vue'), meta: { title: '历史记录', hideTabBar: true } },
+  {
+    path: '/history/swap/:id',
+    name: 'SwapDetail',
+    component: () => import('@/views/SwapDetail.vue'),
+    meta: { title: '兑换详情', hideTabBar: true }
+  },
   { path: '/profile/wallet', name: 'WalletManage', component: () => import('@/views/WalletManage.vue'), meta: { title: '钱包管理', hideTabBar: true } },
   { path: '/profile/invite', name: 'Invite', component: () => import('@/views/Invite.vue'), meta: { title: '邀请返佣', hideTabBar: true } },
   { path: '/profile/trade-presets', name: 'TradePresets', component: () => import('@/views/TradePresets.vue'), meta: { title: '交易预设', hideTabBar: true } },

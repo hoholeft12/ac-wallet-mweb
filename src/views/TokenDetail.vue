@@ -719,7 +719,7 @@ export default {
           this.favorite = next
           showToast(next ? this.$t('trade.favAdded') : this.$t('trade.favRemoved'))
         } else {
-          showToast((res && res.message) || this.$t('common.networkError'))
+          showToast((res && res.error && res.error.message) || this.$t('common.networkError'))
         }
       } catch (e) {
         showToast(this.$t('common.networkError'))

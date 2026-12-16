@@ -37,6 +37,14 @@
           {{ $t('assets.historyTransfers') }}
           <i v-if="tab === 'transfers'" />
         </span>
+        <span
+          class="page-history__tab"
+          :class="{ 'is-active': tab === 'swap' }"
+          @click="switchTab('swap')"
+        >
+          {{ $t('assets.historySwaps') }}
+          <i v-if="tab === 'swap'" />
+        </span>
       </nav>
 
       <van-pull-refresh
@@ -110,6 +118,38 @@
             </article>
           </div>
 
+          <!-- Swap tab -->
+          <div v-else-if="tab === 'swap'" class="page-history__list">
+            <article
+              v-for="s in swapRows"
+              :key="s.id"
+              class="page-history__card"
+              @click="openSwap(s)"
+            >
+              <div class="page-history__card-top">
+                <div class="page-history__card-left">
+                  <span class="page-history__badge is-out">{{ isEn ? 'Swap' : '兑换' }}</span>
+                  <span class="page-history__symbol">{{ s.fromSymbol }} → {{ s.toSymbol }}</span>
+                </div>
+                <span class="page-history__status" :class="s.statusClass">{{ s.statusText }}</span>
+              </div>
+              <div class="page-history__card-grid">
+                <div class="page-history__kv">
+                  <span class="page-history__k">{{ isEn ? 'Pay' : '支付' }}</span>
+                  <span class="page-history__v">-{{ s.fromAmount }} {{ s.fromSymbol }}</span>
+                </div>
+                <div class="page-history__kv page-history__kv--right">
+                  <span class="page-history__k">{{ isEn ? 'Receive' : '获得' }}</span>
+                  <span class="page-history__v up">+{{ s.toAmount }} {{ s.toSymbol }}</span>
+                </div>
+              </div>
+              <div class="page-history__card-foot">
+                <span class="page-history__time">{{ s.time }}</span>
+                <span v-if="s.txHash" class="page-history__hash">{{ shortHash(s.txHash) }}</span>
+              </div>
+            </article>
+          </div>
+
           <!-- Transfers tab -->
           <div v-else class="page-history__list">
             <article v-for="t in transferRows" :key="t.id" class="page-history__card">
@@ -164,11 +204,13 @@
 import { showConfirmDialog, showToast } from 'vant'
 import { cancelTradeOrder, getTradeOrders } from '@/api/trade'
 import { getTransferHistory } from '@/api/transfer'
+import { getSwapRecords } from '@/api/swap'
 import { getToken } from '@/utils/request'
 import { copyText } from '@/utils/clipboard'
 import { chainLabel } from '@/utils/chain'
 import { formatAmount, formatTimeAgo, shortAddress } from '@/utils/format'
 import { displayAmount } from '@/utils/trade'
+import { mapSwapRecord, swapStatusLabel } from '@/utils/swap'
 
 const PAGE_SIZE = 20
 
@@ -205,7 +247,7 @@ export default {
   data() {
     return {
       loggedIn: !!getToken(),
-      tab: 'orders', // 'orders' | 'transfers'
+      tab: 'orders', // 'orders' | 'transfers' | 'swap'
       items: [],
       offset: 0,
       loading: false,
@@ -269,10 +311,30 @@ export default {
           txHash: t.transaction_id || ''
         }
       })
+    },
+    swapRows() {
+      return this.items.map((raw) => {
+        const s = mapSwapRecord(raw) || {}
+        const status = s.status || 'pending'
+        return {
+          id: s.id || raw.id || raw.swap_id,
+          fromSymbol: s.fromSymbol || '--',
+          toSymbol: s.toSymbol || '--',
+          fromAmount: s.fromAmount || '0',
+          toAmount: s.toAmount || '0',
+          statusText: swapStatusLabel(status, this.isEn),
+          statusClass:
+            status === 'success' ? 'is-ok' : status === 'failed' || status === 'timeout' ? 'is-fail' : 'is-pending',
+          time: formatTimeAgo(s.createdAt),
+          txHash: s.txHash || ''
+        }
+      })
     }
   },
   created() {
-    if (this.$route.query.tab === 'transfers') this.tab = 'transfers'
+    const q = this.$route.query || {}
+    if (q.type === 'swap' || q.tab === 'swap') this.tab = 'swap'
+    else if (q.tab === 'transfers' || q.type === 'transfers') this.tab = 'transfers'
   },
   methods: {
     chainName: chainLabel,
@@ -292,7 +354,14 @@ export default {
     switchTab(next) {
       if (this.tab === next) return
       this.tab = next
+      const type = next === 'swap' ? 'swap' : next === 'transfers' ? 'transfers' : 'orders'
+      this.$router.replace({ path: '/history', query: { type } }).catch(() => {})
       this.resetAndLoad()
+    },
+
+    openSwap(s) {
+      if (!s || !s.id) return
+      this.$router.push(`/history/swap/${encodeURIComponent(s.id)}`)
     },
 
     resetAndLoad() {
@@ -328,24 +397,42 @@ export default {
       const seq = this.seq
       this.loading = true
       try {
-        const params = { offset: this.offset, limit: PAGE_SIZE }
-        const res =
-          this.tab === 'orders'
-            ? await getTradeOrders(params, { silent: true })
-            : await getTransferHistory(params, { silent: true })
-        if (seq !== this.seq) return
+        let res
+        let list = []
+        let total = NaN
+        if (this.tab === 'swap') {
+          res = await getSwapRecords({ page: this.offset + 1, page_size: PAGE_SIZE }, { silent: true })
+          if (seq !== this.seq) return
+          if (!res || !res.ok) throw new Error('history')
+          list = (res.data && (res.data.records || res.data.list)) || []
+          if (!Array.isArray(list)) list = []
+          total = Number(res.data && (res.data.total || res.data.count))
+        } else {
+          const params = { offset: this.offset, limit: PAGE_SIZE }
+          res =
+            this.tab === 'orders'
+              ? await getTradeOrders(params, { silent: true })
+              : await getTransferHistory(params, { silent: true })
+          if (seq !== this.seq) return
+          if (!res || !res.ok) throw new Error('history')
+          list = (res.data && Array.isArray(res.data.list) && res.data.list) || []
+          total = Number(res.data && res.data.total)
+        }
         if (!getToken()) {
           this.loggedIn = false
           this.finished = true
           return
         }
-        // a failed page used to look like "no records" and stop paging; show van-list's retry instead
-        if (!res || !res.ok) throw new Error('history')
-        const list = (res.data && Array.isArray(res.data.list) && res.data.list) || []
-        const total = Number(res.data && res.data.total)
-        // new records shift later pages, so a page can repeat ids already shown (duplicate :key)
-        const seen = new Set(replace ? [] : this.items.map((x) => x.id))
-        this.items = (replace ? [] : this.items).concat(list.filter((x) => !seen.has(x.id) && seen.add(x.id)))
+        const idOf = (x) => (x && (x.id || x.swap_id)) || ''
+        const seen = new Set(replace ? [] : this.items.map((x) => idOf(x)))
+        this.items = (replace ? [] : this.items).concat(
+          list.filter((x) => {
+            const id = idOf(x)
+            if (!id || seen.has(id)) return false
+            seen.add(id)
+            return true
+          })
+        )
         this.offset += 1
         if (list.length < PAGE_SIZE || (!isNaN(total) && this.items.length >= total)) {
           this.finished = true

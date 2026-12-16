@@ -1,6 +1,39 @@
 <template>
   <div class="page-trade">
-    <!-- Token bar (Flutter _TokenBar — no perp/swap top switcher) -->
+    <nav class="trade-tabs">
+      <button
+        v-for="t in topTabs"
+        :key="t.key"
+        type="button"
+        class="trade-tabs__item"
+        :class="{ 'is-active': topTab === t.key }"
+        @click="setTopTab(t.key)"
+      >
+        {{ t.label }}
+      </button>
+      <button
+        v-if="topTab === 'swap'"
+        type="button"
+        class="trade-tabs__history"
+        :aria-label="isEn ? 'Swap history' : '闪兑记录'"
+        @click="openSwapHistory"
+      >
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="12" cy="12" r="8" />
+          <path d="M12 8v4l3 2" />
+        </svg>
+      </button>
+    </nav>
+
+    <div v-if="topTab === 'perp'" class="trade-empty">
+      <p>{{ isEn ? 'Perpetuals are available in the App' : '合约交易请在 App 中使用' }}</p>
+      <button type="button" class="trade-empty__btn" @click="openApp">{{ isEn ? 'Open App' : '打开 App' }}</button>
+    </div>
+
+    <swap-panel v-else-if="topTab === 'swap'" @submitted="onSwapSubmitted" />
+
+    <template v-else>
+    <!-- Token bar (Flutter _TokenBar) -->
     <header class="spot__bar">
       <div class="spot__pair" @click="sheet = true">
         <div class="spot__avatar">
@@ -174,7 +207,18 @@
     </div>
 
     <div class="spot__divider" />
-    <trade-order-list ref="orders" :token="address" />
+    <trade-order-list
+      ref="orders"
+      :token="address"
+      :chain="chain"
+      :natives="natives"
+      :pay-symbol="paySymbol"
+      :preset-name="presetName"
+      :trade-setting="tradeSetting"
+      @select-pair="onPairSelect"
+      @changed="loadAccount"
+    />
+    </template>
 
     <trade-token-sheet v-model:show="sheet" @select="onPairSelect" />
 
@@ -215,7 +259,9 @@ import placeholder from '@/assets/images/home/token_placeholder_dark.svg'
 import TradeTokenSheet from '@/components/trade/TradeTokenSheet.vue'
 import TradeOrderList from '@/components/trade/TradeOrderList.vue'
 import TradePresetSheet from '@/components/trade/TradePresetSheet.vue'
+import SwapPanel from '@/components/trade/SwapPanel.vue'
 import SecurityPasswordSheet from '@/components/common/SecurityPasswordSheet.vue'
+import { openAstraCoreApp } from '@/utils/openApp'
 import { getTokenDetail, getTokenTransactions } from '@/api/token'
 import { createTradeOrder, getBalances, getGasPrice, getNativeCoinInfo, getTradeQuote, ORDER_TYPE } from '@/api/trade'
 import { getToken } from '@/utils/request'
@@ -305,15 +351,18 @@ export default {
     TradeTokenSheet,
     TradeOrderList,
     TradePresetSheet,
+    SwapPanel,
     SecurityPasswordSheet,
     [ActionSheet.name]: ActionSheet
   },
   data() {
     const saved = readSavedPair()
+    const tab = this.$route.query.tab
     return {
       placeholder,
       percents: PERCENTS,
       tapeRows: TAPE_ROWS_DEFAULT,
+      topTab: tab === 'swap' || tab === 'perp' ? tab : 'spot',
       chain: (saved && saved.chain) || DEFAULT_PAIR.chain,
       address: (saved && saved.address) || DEFAULT_PAIR.address,
       detail: null,
@@ -361,6 +410,13 @@ export default {
   computed: {
     isEn() {
       return this.$i18n.locale === 'en'
+    },
+    topTabs() {
+      return [
+        { key: 'spot', label: this.isEn ? 'Spot' : '现货' },
+        { key: 'perp', label: this.isEn ? 'Perps' : '合约' },
+        { key: 'swap', label: this.isEn ? 'Swap' : '跨链·闪兑' }
+      ]
     },
     currentPrice() {
       return has(this.livePrice) ? this.livePrice : this.detail && this.detail.last_price_usd
@@ -578,6 +634,7 @@ export default {
   methods: {
     syncFromRoute(initial = false) {
       const q = this.$route.query || {}
+      if (q.tab === 'swap' || q.tab === 'perp' || q.tab === 'spot') this.topTab = q.tab
       const nextChain = q.chain ? String(q.chain).toLowerCase() : this.chain
       const nextAddr = q.address ? String(q.address) : this.address
       if (q.side === 'buy') this.isBuy = true
@@ -588,8 +645,41 @@ export default {
         this.chain = nextChain
         this.address = nextAddr
         savePair(this.chain, this.address)
-        this.resetPair()
+        if (this.topTab === 'spot') this.resetPair()
       }
+    },
+    setTopTab(key) {
+      if (this.topTab === key) return
+      this.topTab = key
+      const query = { ...this.$route.query, tab: key }
+      if (key !== 'spot') {
+        delete query.chain
+        delete query.address
+        delete query.side
+      } else {
+        query.chain = this.chain
+        query.address = this.address
+      }
+      this.$router.replace({ path: '/trade', query }).catch(() => {})
+      if (key === 'spot') {
+        this.$nextTick(() => {
+          this.resetPair()
+          if (this.$refs.orders) this.$refs.orders.load()
+        })
+      }
+    },
+    openSwapHistory() {
+      if (!getToken()) {
+        goLogin(this.$router, '/history?type=swap')
+        return
+      }
+      this.$router.push({ path: '/history', query: { type: 'swap' } })
+    },
+    openApp() {
+      openAstraCoreApp()
+    },
+    onSwapSubmitted() {
+      // history icon remains available; balances refresh inside SwapPanel
     },
     resetPair() {
       this.unsubWs()
@@ -617,7 +707,11 @@ export default {
     },
     onPairSelect(t) {
       if (!t || !t.chain || !t.address) return
-      this.$router.replace({ path: '/trade', query: { chain: t.chain, address: t.address } })
+      this.topTab = 'spot'
+      this.$router.replace({
+        path: '/trade',
+        query: { tab: 'spot', chain: t.chain, address: t.address }
+      })
     },
     bindTapeObserver() {
       this.unbindTapeObserver()
@@ -1145,6 +1239,65 @@ export default {
   min-height: 100vh;
   background: var(--bg);
   padding-bottom: calc(120px + env(safe-area-inset-bottom));
+}
+
+.trade-tabs {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  height: 88px;
+  padding: 0 32px;
+  border-bottom: 1px solid var(--border-gutter);
+  &__item {
+    position: relative;
+    height: 88px;
+    font-size: 28px;
+    color: var(--text-tertiary);
+    &.is-active {
+      font-weight: 600;
+      color: var(--text-primary);
+      &::after {
+        content: '';
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 6px;
+        border-radius: 2px;
+        background: var(--accent);
+      }
+    }
+  }
+  &__history {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    color: var(--text-secondary);
+    &:active {
+      background: var(--bg-elevated);
+    }
+  }
+}
+
+.trade-empty {
+  padding: 160px 48px;
+  text-align: center;
+  font-size: 28px;
+  color: var(--text-tertiary);
+  &__btn {
+    margin-top: 28px;
+    height: 80px;
+    padding: 0 40px;
+    border-radius: 40px;
+    background: var(--accent);
+    font-size: 28px;
+    font-weight: 600;
+    color: #111;
+  }
 }
 
 .spot {

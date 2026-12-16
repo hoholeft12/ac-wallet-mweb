@@ -68,12 +68,7 @@
     </div>
 
     <div class="board__body">
-      <div v-if="starActive" class="board__state">
-        <div class="board__state-title">{{ hasToken ? $t('home.favEmpty') : $t('home.favLoginHint') }}</div>
-        <div v-if="hasToken" class="board__state-sub">{{ tx('favEmptySub') }}</div>
-      </div>
-
-      <template v-else-if="list.length">
+      <template v-if="list.length">
         <van-list
           v-model:loading="loading"
           v-model:error="error"
@@ -94,7 +89,7 @@
         </van-list>
       </template>
 
-      <div v-else-if="loading || (tabsLoading && !tabs.length)" class="board__skeletons">
+      <div v-else-if="loading || (!starActive && tabsLoading && !tabs.length)" class="board__skeletons">
         <div v-for="i in 8" :key="i" class="board__skeleton-row">
           <i class="sk sk--avatar" />
           <div class="board__skeleton-main">
@@ -104,6 +99,12 @@
           <i class="sk sk--price" />
           <i class="sk sk--change" />
         </div>
+      </div>
+
+      <div v-else-if="starActive && loaded" class="board__state">
+        <div class="board__state-title">{{ hasToken ? $t('home.favEmpty') : $t('home.favLoginHint') }}</div>
+        <div v-if="hasToken" class="board__state-sub">{{ tx('favEmptySub') }}</div>
+        <button v-else class="board__retry" type="button" @click="goLogin">{{ $t('common.loginFirst') }}</button>
       </div>
 
       <div v-else-if="firstError" class="board__state">
@@ -138,9 +139,26 @@
 <script>
 import TokenRow from './TokenRow.vue'
 import { getBoard, getBoardTabs } from '@/api/home'
+import { getTokenFavorites } from '@/api/token'
 import { getToken } from '@/utils/request'
 import { chainLabel, DEFAULT_BOARD_CHAINS } from '@/utils/chain'
 import ws from '@/utils/ws'
+
+/** Flatten nested favorite price_change into board-row fields TokenRow expects. */
+function normalizeFavoriteToken(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const nested = (raw.statistic && raw.statistic.price_change) || raw.price_change
+  const token = { ...raw }
+  if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+    ;['1m', '5m', '1h', '6h', '24h'].forEach((suffix) => {
+      const value = nested[`change_${suffix}`]
+      if (value != null && token[`price_change_${suffix}`] == null) {
+        token[`price_change_${suffix}`] = String(value)
+      }
+    })
+  }
+  return token
+}
 
 const PAGE_SIZE = 20
 const MAX_WS_SUBS = 40
@@ -349,6 +367,10 @@ export default {
     },
 
     async fetchPage(reset) {
+      if (this.starActive) {
+        await this.fetchFavorites(reset)
+        return
+      }
       const seq = reset ? ++this.seq : this.seq
       if (reset) {
         this.list = []
@@ -407,6 +429,69 @@ export default {
       }
     },
 
+    async fetchFavorites(reset) {
+      const seq = reset ? ++this.seq : this.seq
+      if (reset) {
+        this.list = []
+        this.page = 0
+        this.total = 0
+        this.finished = false
+        this.error = false
+        this.firstError = ''
+      }
+      if (!getToken()) {
+        this.loading = false
+        this.finished = true
+        this.loaded = true
+        this.clearPriceSubs()
+        return
+      }
+      this.loading = true
+      // API only accepts price | price_change; map mcap/volume sorts to price like Flutter.
+      const sortField = this.sortField === 'price_change' ? 'price_change' : 'price'
+      const params = {
+        type: 'dex',
+        chain: this.currentChain || 'all',
+        sort_field: sortField,
+        sort_order: this.sortOrder || 'desc',
+        offset: this.page,
+        limit: PAGE_SIZE
+      }
+      try {
+        const res = await getTokenFavorites(params, { silent: true })
+        if (seq !== this.seq) return
+        if (!res || !res.ok) {
+          throw new Error((res && res.error && res.error.message) || '')
+        }
+        const data = res.data || {}
+        const raw = Array.isArray(data.list) ? data.list : []
+        const items = raw.map(normalizeFavoriteToken).filter(Boolean)
+        const seen = new Set(this.list.map((t) => `${t.chain}:${t.address}`))
+        this.list = this.list.concat(items.filter((t) => !seen.has(`${t.chain}:${t.address}`)))
+        this.page += 1
+        this.total = Number(data.total) || 0
+        this.finished = items.length < PAGE_SIZE || (this.total > 0 && this.list.length >= this.total)
+        this.syncPriceSubs()
+      } catch (e) {
+        if (seq !== this.seq) return
+        if (this.list.length) {
+          this.error = true
+        } else {
+          this.firstError = (e && e.message && !/^Request failed/.test(e.message) && e.message) || 'checkNetwork'
+          this.finished = true
+        }
+      } finally {
+        if (seq === this.seq) {
+          this.loading = false
+          this.loaded = true
+        }
+      }
+    },
+
+    goLogin() {
+      this.$router.push({ path: '/login', query: { redirect: '/' } })
+    },
+
     /** Keep the sticky bar pinned (not jumping to top) when switching filters. */
     retainStickyOffset() {
       const root = this.$refs.root
@@ -426,8 +511,7 @@ export default {
       if (this.starActive) return
       this.retainStickyOffset()
       this.starActive = true
-      this.seq++
-      this.loading = false
+      this.reload()
     },
 
     selectTab(i, evt) {
@@ -450,14 +534,14 @@ export default {
     selectChain(i) {
       if (i === this.chainIndex) return
       this.chainIndex = i
-      if (!this.starActive) this.reload()
+      this.reload()
     },
 
     selectPeriod(value) {
       this.periodPopup = false
       if (value === this.period) return
       this.period = value
-      if (!this.starActive) this.reload()
+      this.reload()
     },
 
     /** desc -> asc -> default (backend score order) */
@@ -471,7 +555,7 @@ export default {
         this.sortField = ''
         this.sortOrder = 'desc'
       }
-      if (!this.starActive) this.reload()
+      this.reload()
     },
 
     arrowClass(field) {
