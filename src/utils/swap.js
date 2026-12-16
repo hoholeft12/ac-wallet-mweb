@@ -31,6 +31,16 @@ export function previewTokenAddress(chain, address) {
   return a
 }
 
+/** 余额查找：swap 目录里的 SOL 是 So111…112，余额里原生 SOL 是 1111…1，两者按同一个币算（同 Flutter），原生优先 */
+export function isWrappedSol(chain, address) {
+  return String(chain || '').toLowerCase() === 'solana' && String(address || '') === SOL_WRAPPED
+}
+
+export function balanceKey(chain, address) {
+  if (isWrappedSol(chain, address)) return tokenKey(chain, SOL_NATIVE)
+  return tokenKey(chain, address)
+}
+
 export function tokenKey(chain, address) {
   return `${String(chain || '').toLowerCase()}|${String(address || '').toLowerCase()}`
 }
@@ -71,6 +81,14 @@ export function isTerminalSwapStatus(status) {
 }
 
 /** Map list/detail API row into a flat UI record. */
+/** /swap/records 的 amount 已是可读数量（如 "0.01"，不带 decimals）；只有给了 decimals 且是整数时才按最小单位换算 */
+function recordAmount(amount, decimals) {
+  const s = String(amount == null ? '' : amount)
+  if (!s) return '0'
+  if (decimals === undefined || decimals === null || decimals === '' || !/^\d+$/.test(s)) return s
+  return fromRawAmount(s, decimals)
+}
+
 export function mapSwapRecord(raw) {
   if (!raw || typeof raw !== 'object') return null
   const fromToken = raw.from_token || {}
@@ -84,12 +102,12 @@ export function mapSwapRecord(raw) {
     fromChain.formatted_amount ||
     fromToken.formatted_amount ||
     raw.from_amount ||
-    fromRawAmount(fromToken.amount || fromChain.amount, fromToken.decimals || fromChain.decimals)
+    recordAmount(fromToken.amount || fromChain.amount, fromToken.decimals || fromChain.decimals)
   const toAmount =
     toChain.formatted_amount ||
     toToken.formatted_amount ||
     raw.to_amount ||
-    fromRawAmount(toToken.amount || toChain.amount, toToken.decimals || toChain.decimals)
+    recordAmount(toToken.amount || toChain.amount, toToken.decimals || toChain.decimals)
   return {
     id,
     status: normalizeSwapStatus(raw.status),

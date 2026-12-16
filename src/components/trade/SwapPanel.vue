@@ -90,6 +90,8 @@ import {
   fromRawAmount,
   loadAllSwapTokens,
   previewTokenAddress,
+  balanceKey,
+  isWrappedSol,
   toRawAmount,
   tokenKey
 } from '@/utils/swap'
@@ -132,13 +134,14 @@ export default {
       const map = {}
       const book = flattenBalanceBook(this.balances)
       book.assets.forEach((a) => {
-        map[tokenKey(a.chain, a.address)] = a
+        const k = balanceKey(a.chain, a.address)
+        if (!map[k] || !isWrappedSol(a.chain, a.address)) map[k] = a
       })
       return map
     },
     pickerTokens() {
       return this.catalog.map((t) => {
-        const bal = this.balanceMap[tokenKey(t.chain, t.address)]
+        const bal = this.balanceMap[balanceKey(t.chain, t.address)]
         const price = Number(t.price_usd || (bal && bal.last_price_usd) || 0)
         const amount = (bal && bal.amount) || '0'
         return {
@@ -151,7 +154,7 @@ export default {
     },
     fromBalance() {
       if (!this.fromToken) return '0'
-      const bal = this.balanceMap[tokenKey(this.fromToken.chain, this.fromToken.address)]
+      const bal = this.balanceMap[balanceKey(this.fromToken.chain, this.fromToken.address)]
       return (bal && bal.amount) || '0'
     },
     fromBalanceText() {
@@ -243,6 +246,10 @@ export default {
     this.loggedIn = !!getToken()
     if (!this.catalog.length) this.bootstrap()
     else if (this.loggedIn) this.reloadBalances()
+    if (this.quote && !this.refreshTimer) this.refreshTimer = setInterval(() => this.fetchQuote(), QUOTE_REFRESH_MS)
+  },
+  deactivated() {
+    this.clearTimers()
   },
   methods: {
     clearTimers() {
@@ -361,6 +368,7 @@ export default {
         if (res && res.ok && res.data) {
           this.quote = res.data
           this.quoteError = ''
+          if (this.refreshTimer) clearInterval(this.refreshTimer)
           this.refreshTimer = setInterval(() => this.fetchQuote(), QUOTE_REFRESH_MS)
         } else {
           this.quote = null

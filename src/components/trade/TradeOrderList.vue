@@ -401,7 +401,9 @@ export default {
       const payload = this.pendingSell
       this.pendingSell = null
       if (!payload) return
-      const h = this.holdings.find((row) => row.address === payload.input_mint && row.chain === payload.chain)
+      const h = this.holdings.find(
+        (row) => row.address === payload.input_mint && row.chain === payload.chain && row.wallet_address === payload.from
+      )
       if (!h) return
       this.executeSellAll(h, payload.output_mint, { security_password: password })
     },
