@@ -1,17 +1,13 @@
 <template>
-  <section class="sec-tab">
+  <van-pull-refresh v-model="refreshing" class="sec-tab" pulling-text=" " loosing-text=" " loading-text=" " @refresh="refreshSecurity">
     <div class="sec-top">
       <p class="sec-top__disclaimer">
         {{
           isEn
-            ? 'Security data is provided by third-party audit engines for reference only and does not constitute investment advice.'
-            : '安全检测数据由第三方安全引擎提供，仅供参考，不构成任何投资建议。'
+            ? 'Security checks only assist risk assessment and may be incomplete or inaccurate. Evaluate risks yourself before trading.'
+            : '安全检测功能仅辅助判断代币的安全性，结果可能存在局限性或不准确。请在交易前自行评估风险。'
         }}
       </p>
-      <button class="sec-top__refresh" :disabled="refreshing" @click="refreshSecurity">
-        <van-loading v-if="refreshing" size="14" color="#03C376" />
-        <template v-else>{{ $t('trade.securityRefresh') }}</template>
-      </button>
     </div>
 
     <div v-if="!hasSecurity" class="sec-empty">
@@ -21,21 +17,11 @@
     <template v-else>
       <!-- Risk / Caution notes -->
       <div v-if="riskNotes.length" class="sec-section">
-        <h3 class="sec-section__title">
-          {{ isEn ? 'Security Risks' : '安全提示' }}
-          <span class="sec-section__count is-risk">{{ riskNotes.length }}</span>
-        </h3>
+        <h3 class="sec-section__title">{{ isEn ? 'Notes' : '注意项' }}</h3>
         <div class="sec-list">
           <div v-for="item in riskNotes" :key="item.key" class="sec-card">
-            <span class="sec-card__icon" :class="`is-${item.tier}`">
-              <svg v-if="item.tier === 'siren'" viewBox="0 0 20 20" fill="none">
-                <circle cx="10" cy="10" r="8.5" fill="rgba(250,81,81,0.16)" stroke="#FA5151" stroke-width="1.4" />
-                <path d="M10 6v4.8M10 13.8h.01" stroke="#FA5151" stroke-width="1.8" stroke-linecap="round" />
-              </svg>
-              <svg v-else viewBox="0 0 20 20" fill="none">
-                <path d="M10 2.5l8 14H2l8-14z" fill="rgba(250,157,59,0.16)" stroke="#FA9D3B" stroke-width="1.4" stroke-linejoin="round" />
-                <path d="M10 8v3.6M10 14h.01" stroke="#FA9D3B" stroke-width="1.6" stroke-linecap="round" />
-              </svg>
+            <span class="sec-card__icon">
+              <img :src="item.tier === 'siren' ? sirenIcon : cautionIcon" alt="" />
             </span>
             <div class="sec-card__body">
               <div class="sec-card__title">{{ item.title }}</div>
@@ -48,34 +34,34 @@
       <!-- Tax section (Flutter _TaxItem row) -->
       <div class="sec-section">
         <div class="sec-section__head">
-          <h3 class="sec-section__title">{{ isEn ? 'Buy / Sell Tax' : '买卖税费' }}</h3>
-          <span v-if="isHighTax" class="sec-high-tag">{{ isEn ? 'High Tax' : '高税率' }}</span>
+          <h3 class="sec-section__title">{{ isEn ? 'Tax' : '税率' }}</h3>
+          <button v-if="isHighTax" type="button" class="sec-high-tag" @click="highTaxOpen = true">{{ isEn ? 'High tax' : '高税' }}</button>
         </div>
         <div class="sec-tax">
           <div class="sec-tax__item">
-            <span class="sec-tax__label">{{ isEn ? 'Buy Tax' : '买入税' }}</span>
-            <span class="sec-tax__val up">{{ buyTaxText }}</span>
+            <img :src="taxBuyIcon" alt="" />
+            <div>
+              <span class="sec-tax__label">{{ isEn ? 'Buy Tax' : '买入税' }}</span>
+              <span class="sec-tax__val up">{{ buyTaxText }}</span>
+            </div>
           </div>
           <div class="sec-tax__item">
-            <span class="sec-tax__label">{{ isEn ? 'Sell Tax' : '卖出税' }}</span>
-            <span class="sec-tax__val down">{{ sellTaxText }}</span>
+            <img :src="taxSellIcon" alt="" />
+            <div>
+              <span class="sec-tax__label">{{ isEn ? 'Sell Tax' : '卖出税' }}</span>
+              <span class="sec-tax__val down">{{ sellTaxText }}</span>
+            </div>
           </div>
         </div>
       </div>
 
       <!-- Passed notes -->
       <div v-if="passNotes.length" class="sec-section">
-        <h3 class="sec-section__title">
-          {{ isEn ? 'Passed Checks' : '安全通过项' }}
-          <span class="sec-section__count is-pass">{{ passNotes.length }}</span>
-        </h3>
+        <h3 class="sec-section__title">{{ isEn ? 'Notes' : '注意项' }}</h3>
         <div class="sec-list">
           <div v-for="item in passNotes" :key="item.key" class="sec-card">
             <span class="sec-card__icon is-pass">
-              <svg viewBox="0 0 20 20" fill="none">
-                <circle cx="10" cy="10" r="8.5" fill="rgba(3,195,118,0.14)" stroke="#03C376" stroke-width="1.4" />
-                <path d="M6.5 10.2l2.3 2.3 4.7-5" stroke="#03C376" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
+              <img :src="passIcon" alt="" />
             </span>
             <div class="sec-card__body">
               <div class="sec-card__title">{{ item.title }}</div>
@@ -85,12 +71,26 @@
         </div>
       </div>
     </template>
-  </section>
+
+    <token-detail-sheets
+      v-model:kind="sheetKind"
+      :detail="token || {}"
+      :chain="chain"
+      :address="address"
+      :tax-info="taxInfo"
+    />
+  </van-pull-refresh>
 </template>
 
 <script>
-import { showToast } from 'vant'
+import { PullRefresh } from 'vant'
 import { forceUpdateTokenSecurity } from '@/api/token'
+import sirenIcon from '@/assets/images/token-detail/warn_siren.svg'
+import cautionIcon from '@/assets/images/token-detail/warn_caution.svg'
+import passIcon from '@/assets/images/token-detail/shield_pass.svg'
+import taxBuyIcon from '@/assets/images/token-detail/tax_buy.svg'
+import taxSellIcon from '@/assets/images/token-detail/tax_sell.svg'
+import TokenDetailSheets from './TokenDetailSheets.vue'
 
 const has = (v) => v !== null && v !== undefined && v !== ''
 
@@ -102,6 +102,7 @@ function parseTax(raw) {
 
 export default {
   name: 'TokenSecurityPanel',
+  components: { TokenDetailSheets, [PullRefresh.name]: PullRefresh },
   props: {
     token: { type: Object, default: () => ({}) },
     chain: { type: String, required: true },
@@ -111,7 +112,13 @@ export default {
   data() {
     return {
       refreshing: false,
-      securityOverride: null
+      securityOverride: null,
+      highTaxOpen: false,
+      sirenIcon,
+      cautionIcon,
+      passIcon,
+      taxBuyIcon,
+      taxSellIcon
     }
   },
   computed: {
@@ -143,7 +150,27 @@ export default {
     },
     isHighTax() {
       const s = this.sec || {}
-      return !!s.swap_fee_high || parseTax(this.buyTaxRaw) >= 10 || parseTax(this.sellTaxRaw) >= 10
+      if (typeof s.swap_fee_high === 'boolean') return s.swap_fee_high
+      return parseTax(this.buyTaxRaw) >= 10 || parseTax(this.sellTaxRaw) >= 10
+    },
+    sheetKind: {
+      get() {
+        return this.highTaxOpen ? 'highTax' : ''
+      },
+      set(value) {
+        this.highTaxOpen = value === 'highTax'
+      }
+    },
+    taxInfo() {
+      const s = this.sec || {}
+      return {
+        buy: this.buyTaxRaw,
+        sell: this.sellTaxRaw,
+        tokenBuy: s.token_buy_tax_str || '',
+        tokenSell: s.token_sell_tax_str || '',
+        platformName: s.platform_name || '',
+        platformFee: s.platform_fee_str || ''
+      }
     },
     allNotes() {
       const s = this.sec
@@ -162,98 +189,144 @@ export default {
         })
       }
 
-      if (s.is_honeypot) {
-        push(siren, 'honeypot', 'siren', '高风险：疑似貔貅/蜜罐代币', '检测到该合约可能无法正常卖出，存在极高资金损失风险。', 'Honeypot Risk', 'Selling may be restricted or impossible for this token.')
-      } else if (typeof s.is_honeypot === 'boolean') {
-        push(pass, 'honeypot', 'pass', '非貔貅/蜜罐合约', '未检测到无法卖出的蜜罐特征。', 'Not a Honeypot', 'No honeypot characteristics detected.')
+      const flag = (...keys) => keys.some((k) => s[k] === true || s[k] === 1 || s[k] === '1')
+      const pair = (on, key, badTier, riskZh, riskBodyZh, riskEn, riskBodyEn, passZh, passBodyZh, passEn, passBodyEn) => {
+        if (on) push(badTier === 'siren' ? siren : caution, key, badTier, riskZh, riskBodyZh, riskEn, riskBodyEn)
+        else push(pass, key, 'pass', passZh, passBodyZh, passEn, passBodyEn)
       }
 
-      if (s.cannot_buy || s.cannot_sell_all || s.non_transferable) {
-        push(siren, 'frozen', 'siren', '存在交易限制', '合约可能禁止买入、限制全部卖出或限制转账。', 'Transfer / Trade Restricted', 'Contract may block buys, full sells, or transfers.')
+      pair(flag('is_honeypot'), 'honeypot', 'siren',
+        '这是貔貅币', '这是貔貅币，当前无法卖出该代币，存在资金无法退出的严重风险。',
+        'Honeypot token', 'This is a honeypot. You may be unable to sell and funds can be trapped.',
+        '可能不是貔貅代币', '暂未发现该代币包含恶意代码',
+        'Likely not a honeypot', 'No malicious honeypot code detected for this token yet.')
+
+      if (flag('cannot_buy', 'cannot_sell_all', 'non_transferable')) {
+        push(siren, 'frozen', 'siren', '交易已被冻结', '该代币交易功能已被限制或冻结，用户可能无法买卖或转移资产。', 'Trading frozen', 'Trading is restricted or frozen. Buying, selling, or transferring may fail.')
       }
+
+      pair(flag('freezable'), 'freezable', 'caution',
+        '账户可被冻结', '合约具备冻结账户能力，被冻结后可能无法转移该代币。',
+        'Accounts can be frozen', 'The contract can freeze accounts, which may prevent transfers of this token.',
+        '不可冻结账户', '未发现合约具备冻结用户账户的能力。',
+        'Accounts not freezable', 'No account-freeze capability was found on this contract.')
+
+      pair(flag('is_anti_whale'), 'antiwhale', 'caution',
+        '存在反巨鲸限制', '单笔交易或持仓可能受上限限制，大额买卖可能失败。',
+        'Anti-whale limits', 'Per-trade or holding caps may apply; large orders can fail.',
+        '无反巨鲸限制', '未发现单笔交易或持仓上限类反巨鲸机制。',
+        'No anti-whale limits', 'No anti-whale trade or holding caps were found.')
+
+      pair(!flag('liquidity_lock', 'is_liquidity_locked'), 'lplock', 'caution',
+        '流动性未锁定', '流动性未锁定时，项目方可能撤出流动性，存在归零风险。',
+        'Liquidity not locked', 'Unlocked liquidity can be withdrawn, raising rug-pull risk.',
+        '流动性已锁定', '流动性处于锁定状态，降低撤池跑路风险。',
+        'Liquidity locked', 'Liquidity is locked, reducing the risk of a sudden pool drain.')
+
+      pair(flag('transfer_pausable', 'can_pause_transfer'), 'pause', 'caution',
+        '存在交易限制风险', '合约可能具备限制交易的能力，例如暂停交易、限制买卖等，可能导致无法正常交易。',
+        'Trading restriction risk', 'The contract may pause or restrict buys/sells, blocking normal trading.',
+        '不可暂停交易', '若存在暂停交易功能，可能导致该代币的买卖交易全部暂停（貔貅风险）',
+        'Trading cannot be paused', 'Pause rights could halt all buys and sells (honeypot risk).')
 
       if (parseTax(this.buyTaxRaw) > 50 || parseTax(this.sellTaxRaw) > 50) {
-        push(siren, 'hightax', 'siren', '超高交易税率', '买入或卖出税率超过 50%，交易将造成严重磨损。', 'Extreme Tax Rate', 'Buy or sell tax exceeds 50%.')
+        push(siren, 'hightax', 'siren', '存在极高交易税', '该代币当前交易税率异常高，买卖可能产生严重损失。', 'Extremely high tax', 'Transaction tax is abnormally high and may cause severe losses.')
       }
 
-      if (s.is_open_source === false) {
-        push(caution, 'opensource', 'caution', '合约未开源', '合约源码未公开验证，无法完整审计其内部逻辑。', 'Contract Not Open-Source', 'Source code is not verified on-chain.')
-      } else if (s.is_open_source === true) {
-        push(pass, 'opensource', 'pass', '合约已开源', '合约源代码已公开验证。', 'Open-Source Contract', 'Smart contract source code is verified.')
+      if (Object.prototype.hasOwnProperty.call(s, 'is_in_dex') && !flag('is_in_dex')) {
+        push(siren, 'rug', 'siren', '流动性已被移除 (Rug Pull)', '流动性已被撤出，代币几乎无法交易，存在归零风险。', 'Liquidity removed (rug pull)', 'Liquidity has been withdrawn. Trading is nearly impossible with high wipeout risk.')
       }
 
-      const mintable = s.is_mintable ?? s.mintable
-      if (mintable === true) {
-        push(caution, 'mintable', 'caution', '存在增发权限', '合约所有者可能增发新代币，稀释持币者份额。', 'Mint Function Found', 'Owner may mint additional tokens.')
-      } else if (mintable === false) {
-        push(pass, 'mintable', 'pass', '不可增发', '未检测到可任意增发代币的功能。', 'Not Mintable', 'No arbitrary minting capability detected.')
-      }
+      pair(flag('is_black_listed', 'is_blacklisted', 'is_blacklist'), 'blacklist', 'siren',
+        '存在黑名单机制', '部分地址可能被限制交易，若被加入黑名单，可能无法转账或卖出代币。',
+        'Blacklist mechanism', 'Some addresses may be blocked from trading, transferring, or selling.',
+        '未发现黑名单', '合约中不包含黑名单机制。若存在黑名单，那么会有一部分地址可能无法正常交易（貔貅风险）',
+        'No blacklist found', 'No blacklist mechanism. Blacklists can block selected addresses from trading.')
 
-      if (s.freezable === true) {
-        push(caution, 'freezable', 'caution', '存在冻结权限', '管理员可能冻结特定地址的代币转账。', 'Freezable Authority', 'Authority may freeze token accounts.')
-      } else if (s.freezable === false) {
-        push(pass, 'freezable', 'pass', '无冻结权限', '未检测到可冻结账户的权限。', 'Not Freezable', 'No freeze authority detected.')
-      }
+      pair(flag('trading_cooldown', 'trading_cool_down'), 'cooldown', 'caution',
+        '存在冷却/锁仓机制', '买入后需等待一定时间才能卖出，可能影响流动性和交易策略。',
+        'Trading cooldown / lock', 'After buying you may need to wait before selling, limiting liquidity.',
+        '无交易冷却功能', '若存在交易冷却功能，用户在购买后的一定时间或区块内将不能出售代币',
+        'No trading cooldown', 'Cooldown would prevent selling for a period after purchase.')
 
-      if (s.transfer_pausable === true) {
-        push(caution, 'pause', 'caution', '可暂停交易', '合约支持暂停转账或交易。', 'Pausable Trading', 'Contract owner may pause transfers.')
-      } else if (s.transfer_pausable === false) {
-        push(pass, 'pause', 'pass', '不可暂停交易', '未检测到暂停交易功能。', 'Not Pausable', 'Transfers cannot be paused by owner.')
-      }
-
-      if (s.is_anti_whale === true) {
-        push(caution, 'antiwhale', 'caution', '存在反鲸鱼限制', '合约限制单笔交易额或最大持仓量。', 'Anti-Whale Mechanism', 'Transaction or holding limits may apply.')
-      } else if (s.is_anti_whale === false) {
-        push(pass, 'antiwhale', 'pass', '无反鲸鱼限制', '未设置单笔或持仓上限。', 'No Anti-Whale Limit', 'No max tx or holding limit detected.')
-      }
-
-      if (s.liquidity_lock === false) {
-        push(caution, 'lplock', 'caution', '流动性未完全锁定', '流动性池存在被撤池的风险，请注意仓位控制。', 'Liquidity Not Locked', 'LP tokens are not locked and may be withdrawn.')
-      } else if (s.liquidity_lock === true) {
-        push(pass, 'lplock', 'pass', '流动性已锁定/销毁', '流动性池已锁定或 LP 已销毁。', 'Liquidity Locked', 'Liquidity pool is locked or burned.')
-      }
-
-      if (s.is_proxy === true) {
-        push(caution, 'proxy', 'caution', '代理合约', '该合约为可升级代理合约，逻辑可能被后续修改。', 'Proxy Contract', 'Contract logic may be upgraded by owner.')
-      } else if (s.is_proxy === false) {
-        push(pass, 'proxy', 'pass', '非代理合约', '合约逻辑不可通过代理模式替换。', 'No Proxy', 'Not an upgradeable proxy contract.')
-      }
-
-      if (s.self_destruct === true) {
-        push(siren, 'selfdestruct', 'siren', '合约可自毁', '合约包含自毁函数，销毁后代币将无法交易。', 'Self-Destruct', 'Contract can self-destruct; tokens would become untradable.')
-      } else if (s.self_destruct === false) {
-        push(pass, 'selfdestruct', 'pass', '无自毁函数', '未检测到合约自毁功能。', 'No Self-Destruct', 'No self-destruct function detected.')
-      }
-
-      if (s.hidden_owner === true) {
-        push(caution, 'hiddenowner', 'caution', '存在隐藏所有者', '合约可能存在隐藏的管理员权限，放弃所有权后仍可操控合约。', 'Hidden Owner', 'Contract may keep hidden owner privileges.')
-      } else if (s.hidden_owner === false) {
-        push(pass, 'hiddenowner', 'pass', '无隐藏所有者', '未检测到隐藏的管理员权限。', 'No Hidden Owner', 'No hidden owner detected.')
-      }
-
-      if (s.can_take_back_ownership === true) {
-        push(caution, 'takeback', 'caution', '可收回所有权', '已放弃的合约所有权可能被重新收回。', 'Ownership Reclaimable', 'Renounced ownership can be taken back.')
-      } else if (s.can_take_back_ownership === false) {
-        push(pass, 'takeback', 'pass', '不可收回所有权', '未检测到收回所有权的功能。', 'Ownership Not Reclaimable', 'Ownership cannot be taken back.')
-      }
-
-      if (s.is_black_listed === true) {
-        push(caution, 'blacklist', 'caution', '存在黑名单机制', '合约管理员可将地址加入黑名单限制交易。', 'Blacklist Function', 'Owner can blacklist addresses.')
-      } else if (s.is_black_listed === false) {
-        push(pass, 'blacklist', 'pass', '无黑名单机制', '未检测到黑名单限制功能。', 'No Blacklist', 'No blacklist function detected.')
+      const ownerChangeBalance = flag('owner_change_balance', 'can_change_balance')
+      const externalCall = flag('external_call')
+      if (ownerChangeBalance || externalCall) {
+        push(siren, 'malicious', 'siren', '合约发现恶意代码，存在诈骗或盗币行为', '合约存在高危权限（如修改余额/冻结资产），可能导致用户资产被控制或清零。', 'Malicious contract code detected', 'High-risk permissions (balance change / freeze) may let attackers control or drain assets.')
       }
 
       const top10 = this.token && this.token.top10_holder_percent
-      if (has(top10)) {
-        const n = parseFloat(String(top10).replace('%', ''))
-        if (!Number.isNaN(n)) {
-          const pct = `${n.toFixed(2)}%`
-          if (n > 30) {
-            push(caution, 'top10', 'caution', `前 10 持仓集中 (${pct})`, '前 10 大持有者占比偏高，存在大户抛压风险。', `Top 10 Concentration (${pct})`, 'Top 10 holders own a high share of supply.')
-          } else {
-            push(pass, 'top10', 'pass', `前 10 持仓分布健康 (${pct})`, '筹码分布相对分散。', `Healthy Top 10 Distribution (${pct})`, 'Top 10 holder share is within normal range.')
-          }
-        }
+      const top10Num = has(top10) ? parseFloat(String(top10).replace('%', '')) : 0
+      if (top10Num >= 50) {
+        const pct = `${top10Num.toFixed(2)}%`
+        push(caution, 'top10', 'caution', `TOP10 持仓占比${pct}`, '该代币持仓过于集中，容易出现市场操纵风险，可能对持有者造成财产损失，请谨慎投入资产。', `TOP10 holdings ${pct}`, 'Holdings are highly concentrated and may be manipulated. Invest carefully.')
+      }
+
+      pair(flag('can_take_back_ownership', 'can_take_back_owner'), 'takeback', 'caution',
+        '合约权限未丢弃', '合约未被发行方丢弃。这意味着合约可能会被篡改，造成持有者资产损失。',
+        'Ownership not renounced', 'The issuer still holds contract rights that could be abused to harm holders.',
+        '未发现可取回所有权', '若存在取回所有权的逻辑，可让项目方在放弃所有权后重新获取拥有权',
+        'Ownership cannot be reclaimed', 'Reclaim logic would let the team regain control after renouncement.')
+
+      const personalTax = flag('personal_slippage_modifiable', 'slippage_modifiable')
+      pair(personalTax, 'taxmod', 'caution',
+        '存在交易税修改风险', '项目方可随时调整交易税率，极端情况下可能设置极高税率，导致用户交易产生重大损失。',
+        'Tax rate can be changed', 'The team can adjust tax at any time, including extreme rates that block exits.',
+        '交易税不可改', '若有交易税修改权限，代币可能无法交易（貔貅风险）',
+        'Tax rate not modifiable', 'If tax can be changed, the token may become untradeable (honeypot risk).')
+
+      pair(!flag('is_open_source'), 'opensource', 'caution',
+        '合约未开源', '该代币合约未开源。无法验证其代码安全性，存在隐蔽恶意逻辑或欺诈风险。',
+        'Contract not open source', 'Code cannot be verified; hidden malicious logic or fraud risk may exist.',
+        '合约已开源', '此代币合约已开源，可查询合约代码详情。未开源的代币合约更可能存在恶意机制，骗取用户资产',
+        'Contract is open source', 'Source is available for review. Closed-source contracts are more likely to hide malicious logic.')
+
+      pair(flag('hidden_owner'), 'hiddenowner', 'caution',
+        '存在隐藏所有权', '合约可能存在隐藏控制地址，实际控制权未完全公开，项目方可能通过该权限影响代币。',
+        'Hidden ownership', 'A hidden controller may remain even if ownership appears renounced.',
+        '未发现隐藏地址', '若存在隐藏所有者，代币可能会名义上放弃所有权，实际上依然存在隐藏的所有者控制代币',
+        'No hidden owner found', 'Hidden owners can fake renouncement while still controlling the token.')
+
+      pair(flag('is_mintable', 'mintable'), 'mintable', 'caution',
+        '存在增发风险', '该代币支持增发，项目方可增加代币供应量，可能导致价格下跌或用户资产被稀释。',
+        'Mint risk', 'Supply can be increased, which may dilute holders and hurt price.',
+        '未发现增发功能', '此代币不存在不明增发机制，不明增发机制可能会增加市面上的代币数量，影响代币价格',
+        'No mint function found', 'No unexpected mint mechanism that could inflate supply and hurt price.')
+
+      const balanceKnown = ['owner_change_balance', 'can_change_balance', 'external_call', 'personal_slippage_modifiable', 'slippage_modifiable']
+        .some((k) => Object.prototype.hasOwnProperty.call(s, k))
+      if (ownerChangeBalance) {
+        push(caution, 'balance', 'caution', '存在余额修改权限', '合约允许修改用户余额，存在被篡改资产的风险。', 'Balance modification risk', 'The contract can change user balances and may tamper with assets.')
+      } else if (balanceKnown && !externalCall) {
+        push(pass, 'balance', 'pass', '未发现修改余额权限', '未发现合约项目方有权限修改其他地址的代币余额', 'No balance modification rights', "No permission found for the team to change other addresses' balances.")
+      }
+
+      pair(flag('self_destruct', 'can_self_destruct'), 'selfdestruct', 'caution',
+        '存在自毁风险', '合约可能包含自毁功能，一旦触发，合约可能失效，用户资产可能无法找回。',
+        'Self-destruct risk', 'If triggered, the contract may be destroyed and assets become unrecoverable.',
+        '不可自毁', '未发现此代币合约存在自毁功能。若存在该功能并被触发，合约将会销毁，所有功能不可用，相关资产也会被清除。',
+        'Cannot self-destruct', 'No self-destruct found. If triggered, the contract and related assets would be wiped.')
+
+      pair(flag('is_white_listed', 'is_whitelisted', 'is_whitelist'), 'whitelist', 'caution',
+        '存在白名单限制', '仅允许特定地址参与交易，普通用户可能无法自由买卖代币。',
+        'Whitelist restriction', 'Only allowlisted addresses can trade; others may be blocked.',
+        '未发现白名单', '合约中不包含白名单机制。若存在白名单，那么会有一部分地址可能无法正常交易（貔貅风险）',
+        'No whitelist found', 'No whitelist mechanism. Whitelists can block ordinary addresses from trading.')
+
+      pair(flag('is_proxy'), 'proxy', 'caution',
+        '存在代理合约风险', '该代币使用代理合约，逻辑可被升级，存在被修改规则或加入恶意代码的风险。',
+        'Proxy contract risk', 'Logic can be upgraded via proxy, enabling rule changes or malicious code.',
+        '未发现代理机制', '若存在代理机制，项目方可能通过代理合约修改代币相关逻辑，对代币价格和机制造成影响。',
+        'No proxy mechanism found', 'Proxy upgrades could let the team alter token logic and affect price or rules.')
+
+      if (flag('cannot_sell_all') && !flag('cannot_buy')) {
+        push(caution, 'selllimit', 'caution', '存在出售限制', '用户卖出数量或频率可能受限制，影响资金流动性。', 'Sell restriction', 'Sell amount or frequency may be limited, reducing exit liquidity.')
+      } else if (!flag('cannot_sell_all')) {
+        push(pass, 'selllimit', 'pass', '未发现出售限制', '出售限制意味着用户一次性出售所有代币的行为可能被限制', 'No sell restriction found', 'Sell limits can block selling an entire balance in one transaction.')
+      }
+
+      if (balanceKnown && !personalTax) {
+        push(pass, 'personaltax', 'pass', '未发现特定地址交易税可改', '若存在该功能，项目方可以为指定地址设定一定非常高的税率，以阻止其交易', 'No per-address tax override', 'If present, the team could set extreme tax on specific addresses to block trading.')
       }
 
       return [...siren, ...caution, ...pass]
@@ -272,7 +345,6 @@ export default {
   },
   methods: {
     async refreshSecurity() {
-      if (this.refreshing) return
       this.refreshing = true
       try {
         const res = await forceUpdateTokenSecurity(this.chain, this.address, { silent: true })
@@ -280,13 +352,10 @@ export default {
           if (res.data && typeof res.data === 'object') {
             this.securityOverride = res.data.security || res.data
           }
-          showToast(this.isEn ? 'Security scan updated' : '安全检测已更新')
           this.$emit('refreshed')
-        } else {
-          showToast((res && res.message) || this.$t('common.networkError'))
         }
       } catch (e) {
-        showToast(this.$t('common.networkError'))
+        // 下拉刷新失败时保留当前检测结果
       } finally {
         this.refreshing = false
       }
@@ -297,35 +366,17 @@ export default {
 
 <style lang="scss" scoped>
 .sec-tab {
-  padding: 24px 32px 48px;
+  min-height: 60vh;
+  padding-bottom: 48px;
 }
 
 .sec-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
-  margin-bottom: 28px;
+  padding: 32px;
   &__disclaimer {
     margin: 0;
-    flex: 1;
-    font-size: 22px;
-    line-height: 34px;
+    font-size: 24px;
+    line-height: 32px;
     color: var(--text-tertiary);
-  }
-  &__refresh {
-    flex-shrink: 0;
-    height: 52px;
-    padding: 0 20px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: var(--bg-card);
-    color: var(--accent);
-    font-size: 22px;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
 }
 
@@ -337,23 +388,28 @@ export default {
 }
 
 .sec-section {
-  margin-bottom: 32px;
+  margin-bottom: 24px;
   &__head {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    margin-bottom: 18px;
+    gap: 12px;
+    padding: 0 32px;
+    margin-bottom: 8px;
     .sec-section__title {
       margin-bottom: 0;
+      padding: 0;
     }
+  }
+  > .sec-section__title {
+    padding: 8px 32px;
   }
   &__title {
     display: flex;
     align-items: center;
-    gap: 12px;
-    margin: 0 0 18px;
+    height: 56px;
+    margin: 0;
     font-size: 28px;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--text-primary);
   }
   &__count {
@@ -373,7 +429,8 @@ export default {
 }
 
 .sec-high-tag {
-  padding: 4px 14px;
+  padding: 2px 12px;
+  border: 0;
   border-radius: 8px;
   background: rgba(250, 81, 81, 0.14);
   color: var(--down);
@@ -382,24 +439,32 @@ export default {
 }
 
 .sec-tax {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
-  padding: 24px;
-  border-radius: 20px;
-  background: var(--bg-card);
+  display: flex;
+  gap: 160px;
+  padding: 16px 32px 24px;
   &__item {
     display: flex;
-    flex-direction: column;
-    gap: 8px;
+    align-items: center;
+    gap: 24px;
+    > img {
+      width: 80px;
+      height: 80px;
+    }
+    > div {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
   }
   &__label {
-    font-size: 22px;
+    font-size: 24px;
+    line-height: 32px;
     color: var(--text-tertiary);
   }
   &__val {
-    font-size: 32px;
-    font-weight: 600;
+    font-size: 28px;
+    font-weight: 500;
+    line-height: 40px;
     font-variant-numeric: tabular-nums;
     &.up {
       color: var(--up);
@@ -413,24 +478,24 @@ export default {
 .sec-list {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 24px;
+  padding: 0 32px;
 }
 
 .sec-card {
   display: flex;
   align-items: flex-start;
-  gap: 20px;
-  padding: 24px;
-  border-radius: 20px;
-  background: var(--bg-card);
+  gap: 24px;
+  padding: 32px;
+  border-radius: 24px;
+  background: #1e1e1e;
   &__icon {
-    width: 36px;
-    height: 36px;
+    width: 32px;
+    height: 32px;
     flex-shrink: 0;
-    margin-top: 2px;
-    svg {
-      width: 36px;
-      height: 36px;
+    img {
+      width: 32px;
+      height: 32px;
       display: block;
     }
   }
@@ -439,15 +504,15 @@ export default {
     min-width: 0;
   }
   &__title {
-    font-size: 26px;
+    font-size: 24px;
     font-weight: 500;
     color: var(--text-primary);
-    line-height: 36px;
+    line-height: 32px;
   }
   &__desc {
-    margin-top: 6px;
-    font-size: 22px;
-    line-height: 34px;
+    margin-top: 12px;
+    font-size: 20px;
+    line-height: 28px;
     color: var(--text-tertiary);
   }
 }

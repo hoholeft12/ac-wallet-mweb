@@ -61,6 +61,7 @@ import { createTradeOrder, ORDER_TYPE } from '@/api/trade'
 import { formatNumber, formatPrice } from '@/utils/format'
 import { holdingAvgBuy } from '@/utils/holdings'
 import { sanitizeAmount } from '@/utils/trade'
+import { expectOrder, orderIdFromResponse } from '@/utils/tradePush'
 
 const PERCENTS = [25, 50, 75, 100]
 
@@ -172,6 +173,7 @@ export default {
         const results = await Promise.all(jobs)
         const ok = results.every((r) => r && r.ok)
         if (ok) {
+          results.forEach((r) => expectOrder(orderIdFromResponse(r && r.data)))
           showToast(this.isEn ? 'Orders submitted' : '委托已提交')
           this.$emit('done')
           this.close()

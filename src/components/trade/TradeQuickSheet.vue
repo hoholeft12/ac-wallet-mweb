@@ -10,9 +10,6 @@
   >
     <div class="quick-sheet__bar">
       <i class="quick-sheet__handle" />
-      <button type="button" class="quick-sheet__close" @click="close">
-        <img :src="closeIcon" alt="" />
-      </button>
     </div>
 
     <div class="side">
@@ -23,7 +20,6 @@
     <div class="token-row">
       <div class="token-row__avatar">
         <img class="token-row__logo" :src="tokenLogo || placeholder" alt="" @error="onLogoError" />
-        <img v-if="chainLogo" class="token-row__chain" :src="chainLogo" alt="" />
       </div>
       <div class="token-row__meta">
         <div class="token-row__symbol">{{ token.symbol || '--' }}</div>
@@ -37,20 +33,41 @@
 
     <div class="avail">
       <span class="avail__label">{{ $t('trade.available') }}</span>
-      <span class="avail__value">{{ availableText }}</span>
+      <button v-if="editingSlots" type="button" class="avail__save" @click="saveSlots">{{ isEn ? 'Save' : '保存' }}</button>
+      <button v-else type="button" class="avail__edit" :aria-label="isEn ? 'Edit' : '编辑'" @click="startEditSlots">
+        <img :src="editIcon" alt="" />
+      </button>
+      <span class="avail__value">
+        {{ availableAmount }}
+        <span>{{ inSymbol }}</span>
+        <button type="button" class="avail__add" :aria-label="isEn ? 'Receive' : '接收'" @click="goReceive">
+          <img :src="addIcon" alt="" />
+        </button>
+      </span>
     </div>
 
     <div class="pct">
-      <button
-        v-for="(slot, i) in chipSlots"
-        :key="`${slot}-${i}`"
-        type="button"
-        class="pct__chip"
-        :class="{ 'is-active': slotIndex === i, 'is-empty': !slot }"
-        @click="slot && applySlot(i)"
-      >
-        {{ slot || '--' }}
-      </button>
+      <template v-for="(slot, i) in chipSlots">
+        <input
+          v-if="editingSlots"
+          :key="`edit-${i}`"
+          v-model="slotDraft[i]"
+          class="pct__chip is-input"
+          type="text"
+          inputmode="decimal"
+          @input="onSlotInput(i, $event)"
+        />
+        <button
+          v-else
+          :key="`${slot}-${i}`"
+          type="button"
+          class="pct__chip"
+          :class="{ 'is-active': slotIndex === i, 'is-empty': !slot }"
+          @click="slot && applySlot(i)"
+        >
+          {{ slot || '--' }}
+        </button>
+      </template>
     </div>
 
     <div class="amount">
@@ -62,7 +79,7 @@
         :placeholder="$t('trade.amountPlaceholder')"
         @input="onAmount"
       />
-      <button v-if="isBuy && payAssets.length > 1" type="button" class="amount__suffix is-btn" @click="paySheet = true">
+      <button v-if="isBuy" type="button" class="amount__suffix is-btn" @click="paySheet = true">
         {{ inSymbol }}
         <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
           <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
@@ -73,14 +90,10 @@
 
     <div v-if="isBuy" class="line" @click="doubleOut = !doubleOut">
       <span class="line__label">{{ $t('trade.doubleOut') }}</span>
-      <span class="check" :class="{ 'is-on': doubleOut }" aria-hidden="true">
-        <svg v-if="doubleOut" viewBox="0 0 12 12" fill="none">
-          <path d="M2.4 6.2L4.8 8.6 9.6 3.6" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-      </span>
+      <img class="check-icon" :src="doubleOut ? checkOnIcon : checkOffIcon" alt="" />
     </div>
     <div v-else class="line" @click="paySheet = true">
-      <span class="line__label">{{ $t('trade.sellTo') }}</span>
+      <span class="line__label">{{ isEn ? 'Sell to' : '卖出为' }}</span>
       <span class="line__value">
         {{ paySymbol }}
         <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
@@ -90,44 +103,73 @@
     </div>
 
     <div class="est">
-      <span class="est__label">{{ $t('trade.estReceive') }}</span>
+      <span class="est__label">{{ isEn ? 'Est. receive' : '预计收到' }}</span>
       <span class="est__value">
-        <van-loading v-if="quoting" size="16" color="#8C8C8C" />
+        <template v-if="quoteError && !quoting && !quote">
+          <span class="est__error">{{ quoteError }}</span>
+          <button type="button" class="est__retry" @click="fetchQuote()">{{ isEn ? 'Retry quote' : '重新获取报价' }}</button>
+        </template>
         <template v-else>{{ estimateText }}</template>
       </span>
     </div>
-    <div class="est__sub">
-      <span>{{ $t('trade.minReceive') }} {{ minText }}</span>
-      <span>{{ $t('trade.fee') }} {{ feeText }}</span>
-      <span v-if="quoteHint" class="est__hint" :class="{ 'is-live': !!quote && !walletMissing, 'is-error': !!quoteError || walletMissing }">{{ quoteHint }}</span>
+    <div v-if="highTax" class="high-tax-banner">
+      <img :src="sirenIcon" alt="" />
+      <span>{{ highTaxMessage }}</span>
     </div>
 
-    <button type="button" class="preset-line" @click="presetShow = true">
+    <button type="button" class="preset-line" @click="openPresets">
       <img v-if="chainLogo" class="preset-line__chain" :src="chainLogo" alt="" />
       <span class="preset-line__name">{{ presetLabel }}</span>
       <span class="preset-line__meta">
-        <span>{{ mevOn ? $t('trade.presetMevOn') : $t('trade.presetMevOff') }}</span>
-        <span>{{ slippageText }}</span>
-        <span>{{ priorityLabel }}</span>
+        <span v-if="supportsMev"><img :src="mevIcon" alt="" />{{ mevOn ? $t('trade.presetMevOn') : $t('trade.presetMevOff') }}</span>
+        <span><img :src="slippageIcon" alt="" />{{ slippageText }}</span>
+        <span><img :src="gasIcon" alt="" />{{ gasFeeText }}</span>
       </span>
       <svg class="preset-line__chevron" viewBox="0 0 12 12" fill="none" aria-hidden="true">
         <path d="M4.5 3L7.5 6L4.5 9" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
     </button>
 
-    <button class="quick-sheet__submit" :class="isBuy ? 'is-buy' : 'is-sell'" :disabled="submitting" @click="submit">
+    <button
+      class="quick-sheet__submit"
+      :class="[isBuy ? 'is-buy' : 'is-sell', { 'is-blocked': actionBlocked }]"
+      :disabled="submitting || actionBlocked"
+      @click="onSubmitClick"
+    >
       <van-loading v-if="submitting" size="18" color="#fff" />
-      <template v-else>{{ isBuy ? $t('trade.buy') : $t('trade.sell') }} {{ token.symbol }}</template>
+      <template v-else>{{ actionLabel }}</template>
     </button>
 
-    <van-action-sheet
-      v-model:show="paySheet"
-      :actions="payActions"
-      :cancel-text="$t('common.cancel')"
-      teleport="body"
-      :title="isBuy ? $t('trade.payWith') : $t('trade.receiveWith')"
-      @select="onPaySelect"
-    />
+    <van-popup v-model:show="paySheet" position="bottom" round teleport="body" class="pay-sheet">
+      <div class="pay-sheet__handle" />
+      <h3 class="pay-sheet__title">
+        {{ isBuy ? (isEn ? 'Select payment token' : '选择支付币种') : (isEn ? 'Select receiving token' : '选择收款币种') }}
+      </h3>
+      <div class="pay-sheet__head">
+        <span>{{ isEn ? 'Token' : '代币' }}</span>
+        <span>{{ $t('trade.available') }}</span>
+      </div>
+      <div class="pay-sheet__list">
+        <button
+          v-for="(asset, i) in payAssets"
+          :key="asset.address || asset.symbol"
+          type="button"
+          class="pay-sheet__row"
+          :class="{ 'is-active': i === payIndex }"
+          @click="selectPay(i)"
+        >
+          <img class="pay-sheet__logo" :src="asset.logo || placeholder" alt="" @error="onLogoError" />
+          <span class="pay-sheet__name">
+            <b>{{ asset.symbol }}</b>
+            <small>{{ chainName }}</small>
+          </span>
+          <span class="pay-sheet__bal">
+            <b>{{ assetAmount(asset) }}</b>
+            <small>{{ assetUsd(asset) }}</small>
+          </span>
+        </button>
+      </div>
+    </van-popup>
 
     <trade-preset-sheet
       v-model:show="presetShow"
@@ -145,13 +187,22 @@
 </template>
 
 <script>
-import { ActionSheet, showConfirmDialog, showToast } from 'vant'
+import { Popup, showConfirmDialog, showToast } from 'vant'
 import placeholder from '@/assets/images/home/token_placeholder_dark.svg'
-import closeIcon from '@/assets/images/dialogs/dialog_close_dark.svg'
+import editIcon from '@/assets/images/exchange/wallet_edit.svg'
+import addIcon from '@/assets/images/exchange/add_circle.svg'
+import checkOnIcon from '@/assets/images/exchange/checkbox_checked_dark.svg'
+import checkOffIcon from '@/assets/images/exchange/checkbox_unchecked.svg'
+import mevIcon from '@/assets/images/exchange/mev_shield.svg'
+import slippageIcon from '@/assets/images/exchange/slippage_candle.svg'
+import gasIcon from '@/assets/images/exchange/gas_pump.svg'
+import sirenIcon from '@/assets/images/token-detail/warn_siren.svg'
+import { patchTradeSetting, updateTradeSetting } from '@/api/trade'
 import TradePresetSheet from '@/components/trade/TradePresetSheet.vue'
 import SecurityPasswordSheet from '@/components/common/SecurityPasswordSheet.vue'
 import { createTradeOrder, getGasPrice, getNativeCoinInfo, getTradeQuote, getBalances, ORDER_TYPE } from '@/api/trade'
 import { getToken } from '@/utils/request'
+import { expectOrder, orderIdFromResponse } from '@/utils/tradePush'
 import { chainIcon } from '@/utils/chain'
 import { formatAmount, formatPrice, formatSignedPercent, shortAddress, trendOf } from '@/utils/format'
 import {
@@ -195,8 +246,6 @@ import { goLogin } from '@/utils/loginRedirect'
 const QUOTE_DEBOUNCE_MS = 500
 const QUOTE_TTL_MS = 30000
 const QUOTE_REFRESH_MS = 20000
-const GAS_CHAINS = ['bsc', 'base', 'monad', 'xone', 'xlayer', 'anubis', 'robinhood']
-
 const LOCAL = {
   zh: { quoting: '询价中' },
   en: { quoting: 'Quoting' }
@@ -223,7 +272,7 @@ const readPreset = () => {
 /** Flutter TokenQuickTradeSheet: market buy / sell of the detail token against the chain's stables / native */
 export default {
   name: 'TradeQuickSheet',
-  components: { [ActionSheet.name]: ActionSheet, TradePresetSheet, SecurityPasswordSheet },
+  components: { [Popup.name]: Popup, TradePresetSheet, SecurityPasswordSheet },
   props: {
     show: { type: Boolean, default: false },
     chain: { type: String, required: true },
@@ -238,7 +287,18 @@ export default {
   data() {
     return {
       placeholder,
-      closeIcon,
+      editIcon,
+      addIcon,
+      checkOnIcon,
+      checkOffIcon,
+      mevIcon,
+      slippageIcon,
+      gasIcon,
+      sirenIcon,
+      editingSlots: false,
+      slotDraft: [],
+      savingSlots: false,
+      gasEstimate: null,
       natives: [],
       payIndex: 0,
       isBuy: this.side !== 'sell',
@@ -393,6 +453,7 @@ export default {
       const inPrice = Number(this.inAsset && this.inAsset.price)
       const outPrice = Number(this.outAsset && this.outAsset.price)
       if (!(this.amountNum > 0) || !(inPrice > 0) || !(outPrice > 0)) return null
+      if (!amountMeetsMinUnit(this.amount, this.inDecimals)) return null
       const out = ((this.amountNum * inPrice) / outPrice) * (1 - this.feeBps / 10000)
       return { out, min: out * (1 - this.slippageBps / 10000), usd: this.amountNum * inPrice }
     },
@@ -413,7 +474,8 @@ export default {
     },
     estimateText() {
       const e = this.estimate
-      if (!e) return `-- ${this.outSymbol}`
+      if (!(this.amountNum > 0)) return `≈ 0 ${this.outSymbol} ($0)`
+      if (!e) return this.quote ? `≈ -- ${this.outSymbol}` : `≈ -- ${this.outSymbol}`
       const usd = e.usd > 0 ? ` (${formatAmount(e.usd)})` : ''
       return `≈ ${displayAmount(e.out)} ${this.outSymbol}${usd}`
     },
@@ -443,6 +505,105 @@ export default {
     availableText() {
       if (this.availableRaw === null) return `-- ${this.inSymbol}`
       return `${displayAmount(this.availableRaw)} ${this.inSymbol}`
+    },
+    availableAmount() {
+      if (this.availableRaw === null) return this.loggedIn ? '0' : '--'
+      return displayAmount(this.availableRaw || '0')
+    },
+    chainName() {
+      const names = { bsc: 'BSC', solana: 'Solana', sol: 'Solana', base: 'Base', eth: 'ETH', ethereum: 'ETH' }
+      return names[String(this.chain).toLowerCase()] || this.chain
+    },
+    supportsMev() {
+      return String(this.chain).toLowerCase() !== 'anubis'
+    },
+    gasFeeText() {
+      const gas = this.gasEstimate
+      const chain = String(this.chain || '').toLowerCase()
+      const native = (this.natives || []).find((n) => String(n.chain || '').toLowerCase() === chain && n.type !== 'stable')
+      const nativePrice = Number(native && native.coin_price)
+      if (!gas || !(nativePrice > 0)) return '$--'
+      const val = (key) => {
+        const v = gas[key]
+        if (v === undefined || v === null || v === '') return ''
+        return typeof v === 'object' ? String(v.value ?? '') : String(v)
+      }
+      const setting = this.tradeSetting || {}
+      const tier = [0, 1, 2].includes(Number(setting.priorityFee)) ? Number(setting.priorityFee) : 0
+      const mev = setting.mev === undefined ? true : !!setting.mev
+      const jito = chain === 'solana' && mev
+      const tiers = jito
+        ? [val('recommended') || val('low') || val('standard') || val('slow'), val('high') || val('medium') || val('fast'), val('very_high')]
+        : [val('low') || val('standard') || val('slow'), val('medium') || val('fast'), val('high') || val('very_high')]
+      const raw = Number(tiers[tier])
+      const legacy = ['low', 'medium', 'high', 'recommended', 'very_high'].some((k) => val(k) !== '')
+      let usd = 0
+      if (chain === 'solana') usd = (legacy ? raw / 1e9 : raw) * nativePrice
+      else if (legacy) usd = (raw / 1e18) * nativePrice * 900000
+      else usd = Number(tier === 0 ? val('standard') || val('slow') : val('fast') || val('standard')) * nativePrice
+      if (!(usd > 0)) return '$--'
+      return formatAmount(usd)
+    },
+    highTax() {
+      const s = this.detail && this.detail.security
+      if (!s) return false
+      if (typeof s.swap_fee_high === 'boolean') return s.swap_fee_high
+      const buy = parseFloat(String(s.buy_tax_str || s.buy_tax || '0'))
+      const sell = parseFloat(String(s.sell_tax_str || s.sell_tax || '0'))
+      return buy >= 10 || sell >= 10
+    },
+    highTaxMessage() {
+      const s = (this.detail && this.detail.security) || {}
+      const pct = (raw) => {
+        const text = String(raw ?? '').trim()
+        if (!text) return '--'
+        return text.endsWith('%') ? text : `${text}%`
+      }
+      const buy = s.buy_tax_str || s.buy_tax
+      const sell = s.sell_tax_str || s.sell_tax
+      const buyHigh = parseFloat(String(buy || '0')) >= 10
+      const sellHigh = parseFloat(String(sell || '0')) >= 10
+      const useBuy = this.isBuy ? buyHigh || !sellHigh : buyHigh && !sellHigh
+      if (useBuy) {
+        return this.isEn
+          ? `High-tax token: total buy tax ${pct(buy)}. You may receive noticeably less than quoted`
+          : `高税代币：买入综合税率 ${pct(buy)}，到手数量会明显少于报价`
+      }
+      return this.isEn
+        ? `High-tax token: total sell tax ${pct(sell)}. You may receive noticeably less than quoted`
+        : `高税代币：卖出综合税率 ${pct(sell)}，到手数量会明显少于报价`
+    },
+    amountEmpty() {
+      return !(this.amountNum > 0) || !amountMeetsMinUnit(this.amount, this.inDecimals)
+    },
+    insufficient() {
+      if (this.availableRaw === null || !(this.amountNum > 0)) return false
+      return compareDecimal(this.amount || '0', this.availableRaw || '0') > 0
+    },
+    quoteFailed() {
+      return this.isBuy && !this.quote && !this.amountEmpty && !!this.quoteError && !this.quoting
+    },
+    actionLabel() {
+      const belowMin = this.amountNum > 0 && !amountMeetsMinUnit(this.amount, this.inDecimals)
+      if (this.amountEmpty) {
+        if (belowMin) return this.isEn ? 'Amount is below the minimum unit' : '数量低于最小精度'
+        return this.isEn ? 'Enter amount' : '请输入数量'
+      }
+      if (this.isBuy) {
+        if (this.loggedIn && !this.quote) {
+          if (this.quoteFailed) return this.isEn ? 'Retry quote' : '重新获取报价'
+          return this.isEn ? 'No quote' : '暂无报价'
+        }
+        if (this.insufficient) return this.isEn ? `Insufficient ${this.paySymbol}, top up` : `${this.paySymbol}余额不足，去充值`
+        return this.$t('trade.buy')
+      }
+      if (this.insufficient) return this.isEn ? `Insufficient ${this.token.symbol}` : `${this.token.symbol}余额不足`
+      return this.$t('trade.sell')
+    },
+    actionBlocked() {
+      if (!this.loggedIn) return this.amountEmpty
+      if (this.isBuy) return this.amountEmpty || (!this.quote && !this.quoteFailed)
+      return this.amountEmpty || this.insufficient
     },
     pairKey() {
       return `${this.chain}:${this.address}`
@@ -476,6 +637,7 @@ export default {
       this.walletMissing = false
       this._walletToasted = false
       this.resetForm()
+      this.editingSlots = false
       if (!this.natives.length) this.loadNatives()
       this.loadGas()
       this.loadAccount()
@@ -515,13 +677,13 @@ export default {
       }
     },
     async loadGas() {
-      if (!GAS_CHAINS.includes(this.chain)) return
       const key = this.pairKey
       try {
         const res = await getGasPrice(this.chain, { silent: true })
         if (key !== this.pairKey || !res || !res.ok || !res.data) return
         const wei = Number((res.data.recommended || res.data.medium || {}).value)
         if (wei > 0) this.gasGwei = displayAmount(wei / 1e9, 3)
+        this.gasEstimate = res.data
       } catch (e) {
         // gas chip is optional
       }
@@ -539,6 +701,10 @@ export default {
       const from = walletFor(Array.isArray(this.wallets) ? this.wallets : [], chain)
       this.walletMissing = !from
       this.tradeSetting = await loadTradeSetting(chain, from)
+      if (chain === this.chain && this.isBuy && !this.amount && this.slotIndex < 0 && this.chipSlots[0]) {
+        this.slotIndex = 0
+        this.amount = sanitizeAmount(String(this.chipSlots[0]), this.inDecimals)
+      }
       try {
         const res = await getBalances({ silent: true })
         if (chain !== this.chain || !res || !res.ok || !res.data) {
@@ -553,17 +719,110 @@ export default {
       }
     },
     setSide(buy) {
-      if (this.isBuy === buy) return
+      if (this.isBuy === buy || this.savingSlots) return
       this.isBuy = buy
-      this.amount = ''
+      this.editingSlots = false
+      this.amount = buy ? '' : '0'
       this.percent = null
       this.sellAll = false
       this.slotIndex = -1
       this.doubleOut = false
     },
-    onPaySelect(_, index) {
+    selectPay(index) {
       this.payIndex = index
       this.paySheet = false
+    },
+    assetAmount(asset) {
+      if (!this.balances) return '0'
+      return displayAmount(balanceOf(this.balances, asset) || '0')
+    },
+    assetUsd(asset) {
+      const amount = this.balances ? Number(balanceOf(this.balances, asset) || 0) : 0
+      const price = Number(asset.price || (asset.native ? 0 : 1))
+      return formatAmount(amount * (price > 0 ? price : 0))
+    },
+    openPresets() {
+      this.close()
+      this.$router.push({
+        path: '/profile/trade-presets',
+        query: { chain: this.chain, side: this.isBuy ? 'buy' : 'sell' }
+      })
+    },
+    goReceive() {
+      if (!this.loggedIn) {
+        goLogin(this.$router, this.$route.fullPath)
+        return
+      }
+      this.close()
+      this.$router.push('/receive')
+    },
+    startEditSlots() {
+      if (!this.loggedIn) {
+        showToast(this.$t('common.loginFirst'))
+        return
+      }
+      this.slotDraft = this.chipSlots.map((s) => String(s || '').replace('%', ''))
+      this.editingSlots = true
+    },
+    onSlotInput(i, e) {
+      const v = sanitizeAmount(e.target.value, 6)
+      if (e.target.value !== v) e.target.value = v
+      this.slotDraft.splice(i, 1, v)
+    },
+    async saveSlots() {
+      if (this.savingSlots) return
+      const fallback = this.chipSlots.map((s) => String(s || '').replace('%', ''))
+      const slots = [0, 1, 2, 3].map((i) => String(this.slotDraft[i] || '').trim() || fallback[i] || '')
+      const stable = ['USDT', 'USDC', 'USD1', 'USDG'].includes(String(this.paySymbol).toUpperCase())
+      this.savingSlots = true
+      try {
+        if (this.isBuy && stable) {
+          localStorage.setItem('exchangeUsdtBuySlots', JSON.stringify(slots))
+        } else {
+          if (!this.currentWallet) {
+            showToast(this.isEn ? 'No wallet available' : '暂无可用钱包')
+            return
+          }
+          const setting = this.tradeSetting || {}
+          const body = {
+            name: setting.name || 'P1',
+            slippage_bps: setting.slippageBps || DEFAULT_SLIPPAGE_BPS,
+            auto_slippage_bps: !!setting.autoSlippage,
+            mev: !!setting.mev,
+            priority_fee: setting.priorityFee || 0,
+            slots,
+            trade_type: this.isBuy ? ORDER_TYPE.BUY_MARKET : ORDER_TYPE.SELL_MARKET
+          }
+          if (!this.isBuy) {
+            await updateTradeSetting(this.chain, this.currentWallet, body, { silent: true })
+          } else if (setting.id) {
+            await patchTradeSetting(setting.id, body, { silent: true })
+          } else {
+            await updateTradeSetting(this.chain, this.currentWallet, body, { silent: true })
+          }
+          this.tradeSetting = await loadTradeSetting(this.chain, this.currentWallet)
+        }
+        this.editingSlots = false
+        if (this.isBuy) {
+          this.slotIndex = 0
+          this.amount = sanitizeAmount(slots[0], this.inDecimals)
+        }
+      } catch (e) {
+        showToast(this.$t('common.networkError'))
+      } finally {
+        this.savingSlots = false
+      }
+    },
+    onSubmitClick() {
+      if (!this.loggedIn) {
+        this.submit()
+        return
+      }
+      if (this.quoteFailed) {
+        this.fetchQuote()
+        return
+      }
+      this.submit()
     },
     onAmount(e) {
       const v = sanitizeAmount(e.target.value, this.inDecimals)
@@ -799,6 +1058,7 @@ export default {
         if (res && res.ok) {
           this.secPwdShow = false
           this.pendingOrder = null
+          expectOrder(orderIdFromResponse(res.data))
           showToast(this.$t('trade.orderSubmitted'))
           this.$emit('success', res.data)
           this.resetForm()
@@ -910,13 +1170,190 @@ export default {
   }
 }
 
+.quick-sheet {
+  background: #111111 !important;
+}
+
+.avail {
+  justify-content: flex-start !important;
+  &__edit,
+  &__add,
+  &__save {
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  &__edit {
+    margin-left: 8px;
+    img {
+      width: 28px;
+      height: 28px;
+      filter: invert(62%) brightness(0.9);
+    }
+  }
+  &__save {
+    margin-left: 8px;
+    font-size: 24px;
+    color: var(--accent);
+  }
+  &__value {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    font-size: 24px;
+  }
+  &__add img {
+    display: block;
+    width: 32px;
+    height: 32px;
+    margin-left: 4px;
+  }
+}
+
+.pct__chip.is-input {
+  min-width: 0;
+  padding: 0 8px;
+  outline: 0;
+  text-align: center;
+  font-size: 28px;
+}
+
+.check-icon {
+  width: 32px;
+  height: 32px;
+}
+
+.est__value {
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 24px !important;
+  font-weight: 500 !important;
+}
+.est__error {
+  color: var(--text-tertiary);
+  font-weight: 500;
+}
+.est__retry {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 24px;
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.high-tax-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 24px;
+  padding: 16px 20px;
+  border-radius: 16px;
+  background: rgba(250, 81, 81, 0.1);
+  font-size: 24px;
+  line-height: 32px;
+  color: #fa5151;
+  img {
+    width: 28px;
+    height: 28px;
+    flex: none;
+  }
+}
+
+.preset-line__meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  img {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+.quick-sheet__submit.is-blocked {
+  background: #272727 !important;
+  color: #8c8c8c !important;
+  opacity: 1 !important;
+}
+
+.pay-sheet {
+  height: 740px;
+  background: #111111 !important;
+  &__handle {
+    width: 62px;
+    height: 6px;
+    margin: 12px auto 0;
+    border-radius: 4px;
+    background: #474747;
+  }
+  &__title {
+    margin: 32px 32px 16px;
+    font-size: 32px;
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+  &__head {
+    display: flex;
+    justify-content: space-between;
+    padding: 16px 32px;
+    font-size: 24px;
+    color: var(--text-tertiary);
+  }
+  &__list {
+    overflow-y: auto;
+    max-height: 560px;
+  }
+  &__row {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 20px 32px;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    &.is-active {
+      background: #1e1e1e;
+    }
+  }
+  &__logo {
+    width: 56px;
+    height: 56px;
+    margin-right: 16px;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+  &__name,
+  &__bal {
+    display: flex;
+    flex-direction: column;
+    b {
+      font-size: 28px;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+    small {
+      font-size: 24px;
+      color: var(--text-tertiary);
+    }
+  }
+  &__name {
+    flex: 1;
+  }
+  &__bal {
+    align-items: flex-end;
+  }
+}
+
 .side {
   display: flex;
   height: 80px;
   margin-top: 4px;
   padding: 8px;
   border-radius: 999px;
-  background: var(--bg);
+  background: #1e1e1e;
   box-sizing: border-box;
   &__chip {
     display: flex;

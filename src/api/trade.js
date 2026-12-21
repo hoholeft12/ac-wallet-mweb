@@ -66,6 +66,10 @@ export const createTradeOrder = (data, config = {}) =>
 export const getTradeOrders = (params, config = {}) =>
   request({ url: '/trade/order', method: 'GET', params, ...config })
 
+/** 订单详情（需登录），字段同订单列表元素 */
+export const getTradeOrder = (id, config = {}) =>
+  request({ url: `/trade/order/${encodeURIComponent(id)}`, method: 'GET', ...config })
+
 /** 取消订单（需登录），仅 PENDING / TRIGGERED 可取消 */
 export const cancelTradeOrder = (id, config = {}) =>
   request({ url: `/trade/order/${id}`, method: 'DELETE', ...config })

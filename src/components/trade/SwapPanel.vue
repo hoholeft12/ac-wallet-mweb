@@ -6,53 +6,63 @@
       <button type="button" class="swap__retry" @click="bootstrap">{{ $t('common.retry') }}</button>
     </div>
     <template v-else>
-      <section class="swap__card swap__card--pay">
-        <div class="swap__card-top">
-          <button type="button" class="swap__token" @click="openPicker('from')">
-            <img :src="(fromToken && fromToken.logo_url) || placeholder" alt="" @error="onLogoError" />
-            <span>{{ (fromToken && fromToken.symbol) || '--' }}</span>
-            <i class="swap__caret" />
+      <div class="swap__cards">
+        <section class="swap__card swap__card--pay">
+          <div class="swap__card-top">
+            <button type="button" class="swap__token" @click="openPicker('from')">
+              <span class="swap__avatar">
+                <img :src="(fromToken && fromToken.logo_url) || placeholder" alt="" @error="onLogoError" />
+                <img v-if="chainLogo(fromToken && fromToken.chain)" class="swap__chain" :src="chainLogo(fromToken && fromToken.chain)" alt="" />
+              </span>
+              <span>{{ (fromToken && fromToken.symbol) || '--' }}</span>
+              <img class="swap__caret" :src="caretIcon" alt="" />
+            </button>
+            <div class="swap__balance">
+              <img :src="walletIcon" alt="" />
+              <span>{{ formatNumber(fromBalance, 6) }}</span>
+              <button type="button" class="swap__max" @click="applyMax">MAX</button>
+            </div>
+          </div>
+          <input
+            :value="amount"
+            class="swap__amount"
+            :class="{ 'is-empty': !amount }"
+            type="text"
+            inputmode="decimal"
+            placeholder="0"
+            @input="onAmount"
+          />
+          <div class="swap__usd">{{ fromUsdText || '≈$0.00' }}</div>
+        </section>
+
+        <section class="swap__card swap__card--recv">
+          <button type="button" class="swap__token" @click="openPicker('to')">
+            <span class="swap__avatar">
+              <img :src="(toToken && toToken.logo_url) || placeholder" alt="" @error="onLogoError" />
+              <img v-if="chainLogo(toToken && toToken.chain)" class="swap__chain" :src="chainLogo(toToken && toToken.chain)" alt="" />
+            </span>
+            <span>{{ (toToken && toToken.symbol) || '--' }}</span>
+            <img class="swap__caret" :src="caretIcon" alt="" />
           </button>
-          <button type="button" class="swap__max" @click="applyMax">MAX</button>
-        </div>
-        <div class="swap__bal">{{ isEn ? 'Balance' : '余额' }} {{ fromBalanceText }}</div>
-        <input
-          :value="amount"
-          class="swap__amount"
-          type="text"
-          inputmode="decimal"
-          placeholder="0"
-          @input="onAmount"
-        />
-        <div class="swap__usd">{{ fromUsdText }}</div>
-      </section>
+          <div class="swap__recv">
+            <div class="swap__recv-amt" :class="{ 'is-empty': !Number(receiveRaw) }">{{ receiveText }}</div>
+            <div class="swap__usd">{{ toUsdText || '≈$0.00' }}</div>
+          </div>
+        </section>
 
-      <button type="button" class="swap__flip" :aria-label="isEn ? 'Flip' : '切换'" @click="flip">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zM17 17H7v-3l-4 4 4 4v-3h12v-6h-2v5z" fill="currentColor" stroke="none" />
-        </svg>
-      </button>
-
-      <section class="swap__card swap__card--recv">
-        <button type="button" class="swap__token" @click="openPicker('to')">
-          <img :src="(toToken && toToken.logo_url) || placeholder" alt="" @error="onLogoError" />
-          <span>{{ (toToken && toToken.symbol) || '--' }}</span>
-          <i class="swap__caret" />
+        <button type="button" class="swap__flip" :aria-label="isEn ? 'Flip' : '切换'" @click="flip">
+          <img :src="flipIcon" alt="" />
         </button>
-        <div class="swap__recv">
-          <div class="swap__recv-amt">{{ receiveText }}</div>
-          <div class="swap__usd">{{ toUsdText }}</div>
-        </div>
-      </section>
+      </div>
 
       <button type="button" class="swap__submit" :disabled="submitDisabled" @click="onSubmit">
         <van-loading v-if="quoting || executing" size="18" color="#111" />
         <template v-else>{{ submitLabel }}</template>
       </button>
 
-      <div class="swap__info">
+      <div v-if="quote" class="swap__info">
         <div><span>{{ isEn ? 'Rate' : '汇率' }}</span><span>{{ rateText }}</span></div>
-        <div><span>{{ isEn ? 'Fee' : '手续费' }}</span><span>{{ feeText }}</span></div>
+        <div><span class="underline">{{ isEn ? 'Fee' : '手续费' }}</span><span>{{ feeText }}</span></div>
         <div><span>Gas</span><span>{{ gasText }}</span></div>
       </div>
     </template>
@@ -77,6 +87,10 @@
 <script>
 import { showToast } from 'vant'
 import placeholder from '@/assets/images/home/token_placeholder_dark.svg'
+import walletIcon from '@/assets/images/exchange/balance_wallet.svg'
+import flipIcon from '@/assets/images/exchange/flip.svg'
+import caretIcon from '@/assets/images/exchange/cex_down_fill_dark.svg'
+import { chainIcon } from '@/utils/chain'
 import SwapTokenSheet from '@/components/trade/SwapTokenSheet.vue'
 import SwapConfirmSheet from '@/components/trade/SwapConfirmSheet.vue'
 import { getBalances, getWallets } from '@/api/assets'
@@ -105,6 +119,9 @@ export default {
   data() {
     return {
       placeholder,
+      walletIcon,
+      flipIcon,
+      caretIcon,
       bootLoading: true,
       bootError: '',
       catalog: [],
@@ -252,6 +269,8 @@ export default {
     this.clearTimers()
   },
   methods: {
+    chainLogo: chainIcon,
+    formatNumber,
     clearTimers() {
       if (this.quoteTimer) clearTimeout(this.quoteTimer)
       if (this.refreshTimer) clearInterval(this.refreshTimer)
@@ -449,7 +468,7 @@ export default {
 
 <style lang="scss" scoped>
 .swap {
-  padding: 24px 32px 32px;
+  padding: 32px 32px 48px;
   color: var(--text-primary);
   &__state {
     padding: 120px 0;
@@ -463,124 +482,205 @@ export default {
     background: var(--bg-elevated);
     color: var(--text-primary);
   }
+  &__cards {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    height: 502px;
+  }
   &__card {
     position: relative;
-    padding: 24px;
-    border-radius: 24px;
-    background: var(--bg-card);
+    box-sizing: border-box;
+    border-radius: 32px;
+    background: #1e1e1e;
     &--pay {
-      min-height: 280px;
+      height: 316px;
+      padding: 32px 24px;
+      -webkit-mask-image: radial-gradient(circle 44px at 50% calc(100% + 8px), transparent 43px, #000 44px);
+      mask-image: radial-gradient(circle 44px at 50% calc(100% + 8px), transparent 43px, #000 44px);
     }
     &--recv {
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      min-height: 160px;
-      margin-top: 16px;
+      justify-content: space-between;
+      height: 170px;
+      padding: 32px 24px;
+      -webkit-mask-image: radial-gradient(circle 44px at 50% -8px, transparent 43px, #000 44px);
+      mask-image: radial-gradient(circle 44px at 50% -8px, transparent 43px, #000 44px);
     }
   }
   &__card-top {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    height: 80px;
   }
   &__token {
     display: inline-flex;
     align-items: center;
-    gap: 12px;
-    padding: 8px 16px 8px 8px;
+    gap: 16px;
+    height: 80px;
+    padding: 12px 24px;
+    border: 0;
     border-radius: 999px;
-    background: var(--bg-elevated);
+    background: #111;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
     font-size: 28px;
-    font-weight: 600;
-    img {
-      width: 48px;
-      height: 48px;
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+  &__avatar {
+    position: relative;
+    width: 56px;
+    height: 56px;
+    flex-shrink: 0;
+    > img:first-child {
+      width: 56px;
+      height: 56px;
       border-radius: 50%;
       object-fit: cover;
-      background: var(--bg);
+      background: #1e1e1e;
     }
   }
+  &__chain {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 2px solid #111;
+  }
   &__caret {
-    width: 0;
-    height: 0;
-    border-left: 6px solid transparent;
-    border-right: 6px solid transparent;
-    border-top: 8px solid var(--text-tertiary);
+    width: 24px;
+    height: 24px;
   }
-  &__max {
-    font-size: 24px;
-    font-weight: 600;
-    color: var(--accent);
-  }
-  &__bal {
-    margin-top: 12px;
-    font-size: 22px;
-    color: var(--text-tertiary);
-  }
-  &__amount {
-    width: 100%;
-    margin-top: 16px;
-    font-size: 56px;
-    font-weight: 600;
-    color: var(--text-primary);
-    background: transparent;
-  }
-  &__usd {
-    margin-top: 8px;
-    font-size: 22px;
-    color: var(--text-tertiary);
-  }
-  &__recv {
-    text-align: right;
-  }
-  &__recv-amt {
-    font-size: 40px;
-    font-weight: 600;
-  }
-  &__flip {
-    position: relative;
-    z-index: 2;
+  &__balance {
     display: flex;
     align-items: center;
-    justify-content: center;
-    width: 64px;
-    height: 64px;
-    margin: -24px auto;
-    border-radius: 50%;
-    background: var(--bg-elevated);
-    border: 4px solid var(--bg);
-    color: var(--text-primary);
+    gap: 8px;
+    font-size: 24px;
+    font-weight: 500;
+    > img {
+      width: 28px;
+      height: 28px;
+      margin-right: 4px;
+    }
   }
-  &__submit {
+  &__max {
+    height: 48px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 999px;
+    background: #272727;
+    font-size: 24px;
+    color: #03c376;
+  }
+  &__amount {
+    display: block;
     width: 100%;
-    height: 88px;
-    margin-top: 28px;
-    border-radius: 44px;
-    background: var(--accent);
-    font-size: 30px;
+    height: 72px;
+    margin-top: 32px;
+    padding: 0;
+    border: 0;
+    outline: none;
+    text-align: center;
+    font-size: 56px;
     font-weight: 600;
-    color: #111;
-    &:disabled {
-      background: var(--bg-disable);
+    line-height: 72px;
+    color: var(--text-primary);
+    background: transparent;
+    &::placeholder {
       color: var(--text-tertiary);
     }
   }
-  &__info {
+  &__usd {
+    font-size: 22px;
+    line-height: 30px;
+    text-align: center;
+    color: var(--text-tertiary);
+  }
+  &__recv {
+    flex: 1;
+    min-width: 0;
+    margin-left: 24px;
+    text-align: right;
+    .swap__usd {
+      text-align: right;
+    }
+  }
+  &__recv-amt {
+    height: 72px;
+    font-size: 56px;
+    font-weight: 600;
+    line-height: 72px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    &.is-empty {
+      color: var(--text-tertiary);
+    }
+  }
+  &__flip {
+    position: absolute;
+    z-index: 2;
+    top: 288px;
+    left: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 72px;
+    height: 72px;
+    margin-left: -36px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: #1e1e1e;
+    img {
+      width: 44px;
+      height: 44px;
+    }
+  }
+  &__submit {
+    width: 100%;
+    height: 80px;
     margin-top: 24px;
+    border: 0;
+    border-radius: 999px;
+    background: #03c376;
+    font-size: 32px;
+    font-weight: 500;
+    color: #fff;
+    &:disabled {
+      background: #272727;
+      color: #8c8c8c;
+    }
+  }
+  &__info {
+    margin-top: 32px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 24px;
     font-size: 24px;
-    color: var(--text-secondary);
+    font-weight: 500;
     div {
       display: flex;
       justify-content: space-between;
-      gap: 16px;
+      gap: 24px;
+      height: 32px;
+      span:first-child {
+        color: var(--text-tertiary);
+      }
       span:last-child {
         color: var(--text-primary);
         text-align: right;
-        word-break: break-all;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .underline {
+        text-decoration: underline;
       }
     }
   }

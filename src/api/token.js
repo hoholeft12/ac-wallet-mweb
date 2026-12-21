@@ -60,6 +60,22 @@ export const addTokenFavorite = (chain, address, config = {}) =>
 export const removeTokenFavorite = (chain, address, config = {}) =>
   request({ url: `/user/token-favorite/${chain}/${address}`, method: 'DELETE', ...config })
 
+/** 聪明钱交易详情 GET /token/:chain/:address/smart-transactions */
+export const getTokenSmartTransactions = (chain, address, params = { offset: 0, limit: 20 }, config = {}) =>
+  request({ url: `${tokenPath(chain, address)}/smart-transactions`, method: 'GET', params, ...config })
+
+/** 税币分红信息 GET /trade/dividend/:chain/:address */
+export const getTaxDividend = (chain, address, config = {}) =>
+  request({ url: `/trade/dividend/${chain}/${address}`, method: 'GET', silent: true, ...config })
+
+/** 领取分红 POST /trade/dividend/claim */
+export const claimTaxDividend = (chain, token, config = {}) =>
+  request({ url: '/trade/dividend/claim', method: 'POST', data: { chain, token }, silent: true, ...config })
+
+/** 分红记录 GET /trade/dividend/records */
+export const getDividendRecords = (params = { offset: 0, limit: 20 }, config = {}) =>
+  request({ url: '/trade/dividend/records', method: 'GET', params, silent: true, ...config })
+
 /** 强制刷新安全检测（无需登录），不缓存，返回 security 对象 */
 export const forceUpdateTokenSecurity = (chain, address, config = {}) =>
   request({ url: `${tokenPath(chain, address)}/security/force-update`, method: 'GET', ...config })

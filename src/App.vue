@@ -9,10 +9,14 @@
 <script>
 import OpenInAppPill from '@/components/OpenInAppPill.vue'
 import ProfileHub from '@/components/profile/ProfileHub.vue'
+import { ensureTradePush } from '@/utils/tradePush'
 
 export default {
   name: 'App',
-  components: { OpenInAppPill, ProfileHub }
+  components: { OpenInAppPill, ProfileHub },
+  created() {
+    ensureTradePush()
+  }
 }
 </script>
 

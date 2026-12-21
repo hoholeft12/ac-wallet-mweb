@@ -1,20 +1,43 @@
 <template>
-  <div class="kline">
+  <div class="kline" :class="{ 'is-compact': compact, 'is-fullscreen': fullscreen }">
     <div class="kline__toolbar">
-      <span
-        v-for="item in intervals"
-        :key="item.value"
-        class="kline__interval"
-        :class="{ 'is-active': item.value === interval }"
-        @click="selectInterval(item.value)"
-      >
-        {{ item.label }}
+      <button v-if="fullscreen" type="button" class="kline__fs-close" aria-label="close" @click="fullscreen = false">×</button>
+      <div class="kline__intervals">
+        <span
+          v-for="item in visibleIntervals"
+          :key="item.value"
+          class="kline__interval"
+          :class="{ 'is-active': item.value === interval }"
+          @click="selectInterval(item.value)"
+        >
+          {{ item.label }}
+        </span>
+        <span
+          v-if="!compact && !fullscreen"
+          class="kline__interval kline__more"
+          :class="{ 'is-active': !toolbarValues.includes(interval) }"
+          @click="moreOpen = true"
+        >
+          {{ toolbarValues.includes(interval) ? lt('more') : intervalLabel(interval) }}
+          <i>⌄</i>
+        </span>
+      </div>
+      <span v-if="!compact" class="kline__mode" @click="modeOpen = true">
+        {{ priceMode ? $t('trade.price') : $t('trade.mcap') }}
+        <i>⌄</i>
       </span>
+      <button v-if="fullscreen" type="button" class="kline__fs-close" aria-label="exit fullscreen" @click="fullscreen = false">
+        <img :src="fullscreenIcon" alt="" />
+      </button>
     </div>
     <div class="kline__stage">
       <div class="kline__body">
         <div ref="chart" class="kline__chart" />
-        <div class="kline__brand" aria-hidden="true">AstraCore</div>
+        <div v-if="compact" class="kline__brand" aria-hidden="true">AstraCore</div>
+        <div v-else-if="!fullscreen" class="kline__fs-entry">
+          <button type="button" aria-label="fullscreen" @click="fullscreen = true"><img :src="fullscreenIcon" alt="" /></button>
+          <span aria-hidden="true">AstraCore</span>
+        </div>
         <div v-if="mainLegend.length" class="kline__legend">
           <div v-for="(row, ri) in mainLegend" :key="ri" class="kline__legend-row">
             <span v-for="(cell, ci) in row" :key="ci" :style="{ color: cell.color }">{{ cell.text }}</span>
@@ -57,7 +80,31 @@
         </div>
       </div>
     </div>
-    <div class="kline__studies">
+    <van-popup v-model:show="moreOpen" position="bottom" round teleport="body" class="kline-sheet">
+      <div class="kline-sheet__handle" />
+      <div class="kline-sheet__title">{{ lt('period') }}</div>
+      <div class="kline-sheet__grid">
+        <button
+          v-for="value in moreValues"
+          :key="value"
+          type="button"
+          :class="{ 'is-active': value === interval }"
+          @click="pickMore(value)"
+        >{{ intervalLabel(value) }}</button>
+      </div>
+    </van-popup>
+
+    <van-popup v-model:show="modeOpen" position="bottom" round teleport="body" class="kline-sheet">
+      <div class="kline-sheet__handle" />
+      <button type="button" class="kline-sheet__option" @click="pickMode(true)">
+        <span>{{ $t('trade.price') }}</span><i v-if="priceMode">✓</i>
+      </button>
+      <button type="button" class="kline-sheet__option" @click="pickMode(false)">
+        <span>{{ $t('trade.mcap') }}</span><i v-if="!priceMode">✓</i>
+      </button>
+    </van-popup>
+
+    <div v-if="!compact" class="kline__studies">
       <span
         v-for="name in mainStudyNames"
         :key="'m-' + name"
@@ -78,7 +125,9 @@
 </template>
 
 <script>
+import { Popup } from 'vant'
 import { getKline } from '@/api/token'
+import fullscreenIcon from '@/assets/images/token-detail/kline_fullscreen.svg'
 import { formatPrice, formatAmount } from '@/utils/format'
 import { klineTopicOf } from '@/utils/tokenRealtime'
 import wsClient from '@/utils/ws'
@@ -103,6 +152,12 @@ const MARGIN_TOP = 0.08
 const MARGIN_BOT = 0.04
 
 const INTERVALS = ['1m', '5m', '15m', '1h', '4h', '1d', '1w']
+const TOOLBAR = ['1m', '5m', '15m', '1h', '4h', '1d']
+const ALL_INTERVALS = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '1d']
+const INTERVAL_LABELS = {
+  zh: { '1m': '1分', '5m': '5分', '15m': '15分', '30m': '30分', '1h': '1时', '2h': '2时', '4h': '4时', '6h': '6时', '8h': '8时', '1d': '1天', '1w': '1周' },
+  en: { '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1h', '2h': '2h', '4h': '4h', '6h': '6h', '8h': '8h', '1d': '1d', '1w': '1w' }
+}
 
 const LOCAL = {
   zh: {
@@ -114,9 +169,13 @@ const LOCAL = {
     chg: '涨跌幅',
     vol: '成交量',
     failed: 'K 线加载失败',
-    empty: '暂无 K 线数据'
+    empty: '暂无 K 线数据',
+    more: '更多',
+    period: '选择周期'
   },
   en: {
+    more: 'More',
+    period: 'Period',
     open: 'Open',
     high: 'High',
     low: 'Low',
@@ -175,17 +234,26 @@ const fmtAxisTime = (sec) => {
 
 export default {
   name: 'TokenKlineChart',
+  components: { [Popup.name]: Popup },
   props: {
     chain: { type: String, required: true },
     address: { type: String, required: true },
+    compact: { type: Boolean, default: false },
+    priceMode: { type: Boolean, default: true },
+    supply: { type: [Number, String], default: 0 },
     /** inner_pool,outer_pool from detail; merged into token bars by the API */
     pools: { type: String, default: '' },
     /** GET /token topics object — used for kline WS subscribe */
     topics: { type: Object, default: null }
   },
-  emits: ['tick', 'bars'],
+  emits: ['tick', 'bars', 'price-mode'],
   data() {
     return {
+      fullscreenIcon,
+      fullscreen: false,
+      moreOpen: false,
+      modeOpen: false,
+      toolbarValues: TOOLBAR,
       interval: '1m',
       loading: true,
       error: false,
@@ -214,6 +282,18 @@ export default {
     intervals() {
       return INTERVALS.map((value) => ({ value, label: this.$t(`trade.interval${value}`) }))
     },
+    visibleIntervals() {
+      const values = this.compact ? INTERVALS : TOOLBAR
+      return values.map((value) => ({ value, label: this.compact ? this.$t(`trade.interval${value}`) : this.intervalLabel(value) }))
+    },
+    moreValues() {
+      return ALL_INTERVALS.filter((value) => !TOOLBAR.includes(value))
+    },
+    scale() {
+      if (this.priceMode || this.compact) return 1
+      const supply = Number(this.supply)
+      return supply > 0 ? supply : 1
+    },
     detailProxy() {
       return this.topics ? { topics: this.topics } : null
     },
@@ -230,6 +310,14 @@ export default {
       handler() {
         this.syncWs()
       }
+    },
+    scale() {
+      this.paintBars()
+    },
+    fullscreen() {
+      this.$nextTick(() => {
+        if (this.chart) this.chart.timeScale().fitContent()
+      })
     }
   },
   mounted() {
@@ -651,13 +739,13 @@ export default {
       } catch (e) {
         price = null
       }
-      const bar = this.bars[index]
+      const bar = this.scaledBar(this.bars[index])
       if (price == null || !Number.isFinite(Number(price))) price = bar.close
       this.inspect.on = true
       this.inspect.index = index
       this.inspect.x = x
       this.inspect.y = y
-      this.inspect.priceText = fmtPrice(price)
+      this.inspect.priceText = this.scale === 1 ? fmtPrice(price) : formatAmount(price, { prefix: '' })
       this.inspect.timeText = fmtAxisTime(bar.time)
       this.inspect.rows = this.inspectRows(bar)
       this.refreshLegend(index)
@@ -667,12 +755,13 @@ export default {
       const chg = bar.open ? ((bar.close - bar.open) / bar.open) * 100 : 0
       const color = bar.close >= bar.open ? UP : DOWN
       const chgTxt = `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`
+      const fp = this.scale === 1 ? fmtPrice : (v) => formatAmount(v, { prefix: '' })
       return [
         { k: this.lt('time'), v: fmtAxisTime(bar.time) },
-        { k: this.lt('open'), v: fmtPrice(bar.open) },
-        { k: this.lt('high'), v: fmtPrice(bar.high) },
-        { k: this.lt('low'), v: fmtPrice(bar.low) },
-        { k: this.lt('close'), v: fmtPrice(bar.close), color },
+        { k: this.lt('open'), v: fp(bar.open) },
+        { k: this.lt('high'), v: fp(bar.high) },
+        { k: this.lt('low'), v: fp(bar.low) },
+        { k: this.lt('close'), v: fp(bar.close), color },
         { k: this.lt('chg'), v: chgTxt, color },
         { k: this.lt('vol'), v: fmtVol(bar.vol) }
       ]
@@ -959,9 +1048,32 @@ export default {
       })
       this.syncing = false
     },
+    intervalLabel(value) {
+      const labels = INTERVAL_LABELS[this.$i18n.locale === 'en' ? 'en' : 'zh']
+      return labels[value] || value
+    },
+    pickMore(value) {
+      this.moreOpen = false
+      this.selectInterval(value)
+    },
+    pickMode(mode) {
+      this.modeOpen = false
+      if (mode !== this.priceMode) this.$emit('price-mode', mode)
+    },
+    scaledBars() {
+      const bars = this.bars || []
+      const s = this.scale
+      if (s === 1) return bars
+      return bars.map((b) => ({ ...b, open: b.open * s, high: b.high * s, low: b.low * s, close: b.close * s }))
+    },
+    scaledBar(bar) {
+      const s = this.scale
+      if (s === 1 || !bar) return bar
+      return { ...bar, open: bar.open * s, high: bar.high * s, low: bar.low * s, close: bar.close * s }
+    },
     paintBars() {
       if (!this.candles) return
-      const bars = this.bars || []
+      const bars = this.scaledBars()
       this.candles.setData(bars)
       this.studyData = computeStudies(bars)
       this.applyMainStudies()
@@ -970,13 +1082,13 @@ export default {
     },
     applyLiveBar(bar) {
       if (!this.candles || !bar) return
-      this.candles.update(bar)
+      this.candles.update(this.scaledBar(bar))
       const bars = this.bars || []
       const last = bars[bars.length - 1]
       if (last && last.time === bar.time) bars[bars.length - 1] = bar
       else if (!last || bar.time > last.time) bars.push(bar)
       this.bars = bars
-      this.studyData = computeStudies(bars)
+      this.studyData = computeStudies(this.scaledBars())
       this.applyMainStudies()
       this.subCharts.forEach((item) => {
         try {
@@ -1212,6 +1324,140 @@ export default {
       display: none;
     }
   }
+  &__intervals {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    padding-left: 8px;
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+  &__more,
+  &__mode {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    i {
+      font-style: normal;
+      font-size: 28px;
+      line-height: 1;
+      margin-top: -6px;
+    }
+  }
+  &__mode {
+    flex-shrink: 0;
+    padding: 0 8px 0 16px;
+    font-size: 24px;
+    color: var(--text-tertiary);
+  }
+  &__fs-entry {
+    position: absolute;
+    left: 32px;
+    bottom: 56px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    button {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 48px;
+      height: 48px;
+      padding: 0;
+      border: 0;
+      border-radius: 12px;
+      background: rgba(17, 17, 17, 0.85);
+    }
+    img {
+      width: 48px;
+      height: 48px;
+    }
+    span {
+      font-size: 40px;
+      line-height: 48px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      color: rgba(255, 255, 255, 0.1);
+      pointer-events: none;
+    }
+  }
+  &__fs-close {
+    flex-shrink: 0;
+    width: 64px;
+    height: 64px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 44px;
+    line-height: 64px;
+    img {
+      width: 40px;
+      height: 40px;
+    }
+  }
+  &.is-fullscreen {
+    position: fixed;
+    z-index: 3000;
+    top: 50%;
+    left: 50%;
+    width: 100vh;
+    height: 100vw;
+    overflow: hidden;
+    background: #111111;
+    transform: translate(-50%, -50%) rotate(90deg);
+    display: flex;
+    flex-direction: column;
+    .kline__stage {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .kline__body {
+      flex: 1;
+      height: auto;
+      min-height: 0;
+    }
+    .kline__toolbar,
+    .kline__interval,
+    .kline__mode {
+      font-size: 12px;
+    }
+    .kline__toolbar {
+      height: 40px;
+    }
+    .kline__fs-close {
+      width: 36px;
+      height: 36px;
+      font-size: 24px;
+      line-height: 36px;
+      img {
+        width: 22px;
+        height: 22px;
+      }
+    }
+    .kline__studies {
+      height: 34px;
+      gap: 16px;
+    }
+    .kline__study {
+      font-size: 10px;
+      line-height: 34px;
+    }
+    .kline__sub-chart {
+      height: 60px;
+    }
+    .kline__legend,
+    .kline__tip,
+    .kline__tip-row {
+      font-size: 10px;
+    }
+  }
   &__interval {
     flex-shrink: 0;
     padding: 0 16px;
@@ -1435,6 +1681,57 @@ export default {
     background: var(--bg-elevated);
     font-size: 24px;
     color: var(--text-primary);
+  }
+}
+
+.kline-sheet {
+  background: #1e1e1e;
+  padding-bottom: calc(32px + env(safe-area-inset-bottom));
+  &__handle {
+    width: 72px;
+    height: 8px;
+    margin: 16px auto 8px;
+    border-radius: 8px;
+    background: #3a3a3a;
+  }
+  &__title {
+    padding: 24px 32px 16px;
+    font-size: 32px;
+    font-weight: 600;
+    color: #fff;
+  }
+  &__grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 20px;
+    padding: 16px 32px;
+    button {
+      height: 72px;
+      border: 1px solid transparent;
+      border-radius: 12px;
+      background: #272727;
+      color: #fff;
+      font-size: 26px;
+      &.is-active {
+        border-color: #fff;
+      }
+    }
+  }
+  &__option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    height: 96px;
+    padding: 0 32px;
+    border: 0;
+    background: transparent;
+    color: #fff;
+    font-size: 30px;
+    i {
+      font-style: normal;
+      color: #03c376;
+    }
   }
 }
 </style>

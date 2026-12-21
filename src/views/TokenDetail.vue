@@ -13,33 +13,26 @@
       </div>
       <div class="page-token__title">
         <div class="page-token__symbol">
-          <span class="page-token__symbol-text">{{ (detail && detail.symbol) || '--' }}</span>
-          <span class="page-token__chain-tag">{{ chainText }}</span>
+          <span class="page-token__symbol-text">{{ (detail && detail.symbol) || addressText }}</span>
         </div>
         <div class="page-token__addr" @click="copyAddress">
-          <span v-if="bonding !== null" class="page-token__bonding">{{ $t('trade.innerPool') }} {{ bonding }}%</span>
+          <span v-if="bonding !== null" class="page-token__bonding">
+            <span v-if="tokenAge" class="page-token__age">{{ tokenAge }}</span>
+            <span class="page-token__progress">
+              <em>{{ bonding }}%</em>
+              <i><b :style="{ width: `${bonding}%` }" /></i>
+            </span>
+            <span class="page-token__sep" />
+          </span>
           {{ addressText }}
           <img class="page-token__copy" :src="copyIcon" alt="" />
         </div>
       </div>
-      <span class="page-token__icon" :class="{ 'is-fav': favorite }" @click="toggleFavorite">
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M12 3.6l1.85 4.55 4.95.42-3.76 3.22 1.14 4.85L12 14.3l-4.18 2.34 1.14-4.85L5.2 8.57l4.95-.42L12 3.6z"
-            :fill="favorite ? 'currentColor' : 'none'"
-            stroke="currentColor"
-            stroke-width="1.6"
-            stroke-linejoin="round"
-          />
-        </svg>
+      <span class="page-token__icon" @click="toggleFavorite">
+        <img :src="favorite ? starFilledIcon : starIcon" alt="" />
       </span>
-      <span class="page-token__icon" @click="share">
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <circle cx="7" cy="12" r="2.1" stroke="currentColor" stroke-width="1.8" />
-          <circle cx="17" cy="7" r="2.1" stroke="currentColor" stroke-width="1.8" />
-          <circle cx="17" cy="17" r="2.1" stroke="currentColor" stroke-width="1.8" />
-          <path d="M9 11.2l6-3.1M9 12.8l6 3.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-        </svg>
+      <span class="page-token__icon page-token__icon--share" @click="share">
+        <img :src="shareIcon" alt="" />
       </span>
     </header>
 
@@ -66,52 +59,43 @@
 
     <template v-else>
       <!-- Parent Tab 0: 行情 -->
-      <div v-show="parentTab === 'market'" class="page-token__market">
+      <van-pull-refresh
+        v-show="parentTab === 'market'"
+        v-model="refreshing"
+        class="page-token__market"
+        pulling-text=" "
+        loosing-text=" "
+        loading-text=" "
+        @refresh="onRefresh"
+      >
         <section class="price">
           <div class="price__row">
             <div class="price__main">
               <button type="button" class="price__toggle" @click="showPrice = !showPrice">
                 <span>{{ showPrice ? $t('trade.price') : $t('trade.mcap') }}</span>
-                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path d="M7 8h10l-2.2-2.2M17 16H7l2.2 2.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
+                <img :src="priceConvertIcon" alt="" />
               </button>
               <div class="price__value">{{ headlineText }}</div>
               <div class="price__change" :class="changeTrend">{{ changeText }}</div>
-              <div v-if="socialLinks.length || securityChip" class="price__chips">
-                <span v-if="socialLinks.length" class="social-chip">
-                  <a
-                    v-for="link in socialLinks"
-                    :key="link.name"
-                    class="social-chip__link"
-                    :href="link.url"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    :aria-label="link.name"
-                  >
-                    <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                      <template v-if="link.name === 'x'">
-                        <path d="M2.2 2.2l7.6 7.6M9.8 2.2L2.2 9.8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
-                      </template>
-                      <template v-else-if="link.name === 'telegram'">
-                        <path d="M10.4 1.8L1.6 5.2l2.6 1 1 3 1.5-1.9 2.5 1.8z" stroke="currentColor" stroke-width="1" stroke-linejoin="round" />
-                      </template>
-                      <template v-else>
-                        <circle cx="6" cy="6" r="4.2" stroke="currentColor" stroke-width="1" />
-                        <path d="M1.8 6h8.4M6 1.8c1.5 1.3 1.5 7.1 0 8.4M6 1.8c-1.5 1.3-1.5 7.1 0 8.4" stroke="currentColor" stroke-width="1" />
-                      </template>
-                    </svg>
-                  </a>
-                </span>
+              <div class="price__chips">
+                <button type="button" class="social-chip" @click="sheetKind = 'social'">
+                  <img class="social-chip__ai" :src="aiIcon" alt="" />
+                  <img v-for="link in socialLinks" :key="link.name" class="social-chip__link" :src="link.small" alt="" />
+                  <i class="social-chip__sep" />
+                  <img class="social-chip__link" :src="searchIcon" alt="" />
+                </button>
                 <button
-                  v-if="securityChip"
+                  v-if="securityItems.length"
                   type="button"
                   class="sec-chip"
-                  :class="securityChip.tone"
-                  @click="parentTab = 'security'"
+                  @click="sheetKind = 'security'"
                 >
-                  {{ securityChip.label }}
+                  <span v-for="item in chipSecurityItems" :key="item.key" :class="item.safe ? 'up' : 'down'">
+                    <img :src="item.icon" :class="{ renounce: item.key === 'renounce' }" alt="" />
+                    {{ item.yes ? (isEn ? 'Yes' : '是') : (isEn ? 'No' : '否') }}
+                  </span>
                 </button>
+                <span v-else-if="securityPending" class="sec-chip is-muted">{{ isEn ? 'Checking' : '检测中' }}</span>
               </div>
             </div>
             <div class="price__stats">
@@ -122,17 +106,21 @@
             </div>
           </div>
           <div class="capsules">
-            <span
+            <button
               v-for="c in capsules"
               :key="c.key"
+              type="button"
               class="capsule"
-              :class="c.tone"
-              :title="c.title"
+              :class="[c.tone, { 'is-high': c.key === 'highTax' }]"
+              @click="onCapsule(c)"
             >
-              <i class="capsule__icon" v-html="capsuleIcon(c.icon)" />
-              <em class="capsule__title">{{ c.title }}</em>
+              <template v-if="c.key === 'fee'">
+                <span class="capsule__f">F</span>
+                <img v-if="chainLogo" class="capsule__chain" :src="chainLogo" alt="" />
+              </template>
+              <img v-else-if="c.iconSrc" class="capsule__img" :src="c.iconSrc" alt="" />
               <span class="capsule__value">{{ c.label }}</span>
-            </span>
+            </button>
           </div>
         </section>
 
@@ -142,6 +130,9 @@
           :address="address"
           :pools="klinePools"
           :topics="detailTopics"
+          :price-mode="showPrice"
+          :supply="chartSupply"
+          @price-mode="showPrice = $event"
           @tick="onTick"
           @bars="sparkline = $event"
         />
@@ -175,6 +166,7 @@
             :chain="chain"
             :address="address"
             :tx-topic="txTopic"
+            :deployer="(detail && (detail.deployer_address || detail.creator_address)) || ''"
           />
           <token-pools-panel
             v-if="visited.pools"
@@ -183,6 +175,7 @@
             :chain="chain"
             :address="address"
             :liquidity="detail.liquidity"
+            :symbol="detail.symbol || ''"
           />
           <token-holdings-panel
             v-if="visited.holdings"
@@ -192,7 +185,7 @@
             :address="address"
           />
         </div>
-      </div>
+      </van-pull-refresh>
 
       <!-- Parent Tab 1: 信息 -->
       <token-info-panel
@@ -201,6 +194,7 @@
         :token="detail"
         :chain="chain"
         :address="address"
+        @refresh="refreshInfo"
       />
 
       <!-- Parent Tab 2: 安全检测 -->
@@ -233,21 +227,62 @@
       :price="livePrice"
     />
 
+    <token-detail-sheets
+      v-model:kind="sheetKind"
+      :detail="detail || {}"
+      :chain="chain"
+      :address="address"
+      :tag="activeTag"
+      :fee-text="feeText"
+      :native-symbol="nativeSymbol"
+      :tax-info="taxInfo"
+      :security-items="securityItems"
+    />
+
     <token-share-sheet
       v-model:show="shareOpen"
       :chain="chain"
       :address="address"
-      :token="detail || {}"
+      :detail="detail || {}"
       :live-price="livePrice"
+      :change24h="change24h"
+      :holder-count="holdersTabCount"
       :sparkline="sparkline"
     />
   </div>
 </template>
 
 <script>
-import { showToast } from 'vant'
+import { showToast, PullRefresh } from 'vant'
 import placeholder from '@/assets/images/home/token_placeholder_dark.svg'
-import copyIcon from '@/assets/images/home/copy.svg'
+import copyIcon from '@/assets/images/token-detail/copy_dark.svg'
+import starIcon from '@/assets/images/token-detail/star_dark.svg'
+import starFilledIcon from '@/assets/images/token-detail/star_filled.svg'
+import shareIcon from '@/assets/images/token-detail/share_dark.svg'
+import priceConvertIcon from '@/assets/images/token-detail/price_convert.svg'
+import aiIcon from '@/assets/images/token-detail/row_ai.svg'
+import searchIcon from '@/assets/images/token-detail/row_search.svg'
+import metricTop10Icon from '@/assets/images/token-detail/metric_top10.svg'
+import metricDevBuyIcon from '@/assets/images/token-detail/metric_dev_buy.svg'
+import metricDevSellIcon from '@/assets/images/token-detail/metric_dev_sell.svg'
+import metricDevClearIcon from '@/assets/images/token-detail/metric_dev_clear.svg'
+import metricWalletIcon from '@/assets/images/token-detail/metric_wallet.svg'
+import metricSmartIcon from '@/assets/images/token-detail/metric_smart_money.svg'
+import metricInsiderIcon from '@/assets/images/token-detail/metric_insider.svg'
+import metricSniperIcon from '@/assets/images/token-detail/metric_sniper.svg'
+import metricMutationIcon from '@/assets/images/token-detail/metric_mutation.svg'
+import tagPixiuIcon from '@/assets/images/token-detail/tag_pixiu.svg'
+import tagOpenSourceIcon from '@/assets/images/token-detail/tag_open_source.svg'
+import tagBlacklistIcon from '@/assets/images/token-detail/tag_blacklist.svg'
+import tagRenounceIcon from '@/assets/images/token-detail/tag_renounce.svg'
+import socialXIcon from '@/assets/images/token-detail/social_x.svg'
+import socialWebIcon from '@/assets/images/token-detail/social_web.svg'
+import socialTgIcon from '@/assets/images/token-detail/social_tg.svg'
+import socialTiktokIcon from '@/assets/images/token-detail/social_tiktok.svg'
+import socialIgIcon from '@/assets/images/token-detail/social_ig.svg'
+import socialYtIcon from '@/assets/images/token-detail/social_yt.svg'
+import socialDiscordIcon from '@/assets/images/token-detail/social_discord.svg'
+import TokenDetailSheets, { socialLinksOf } from '@/components/token/TokenDetailSheets.vue'
 import TokenKlineChart from '@/components/token/TokenKlineChart.vue'
 import TokenTradesPanel from '@/components/token/TokenTradesPanel.vue'
 import TokenHoldersPanel from '@/components/token/TokenHoldersPanel.vue'
@@ -262,7 +297,7 @@ import { goLogin } from '@/utils/loginRedirect'
 import { getToken } from '@/utils/request'
 import { copyText } from '@/utils/clipboard'
 import { chainIcon, chainLabel } from '@/utils/chain'
-import { formatAmount, formatPercent, formatPrice, formatSignedPercent, shortAddress, trendOf } from '@/utils/format'
+import { formatAmount, formatPercent, formatPrice, formatSignedPercent, trendOf } from '@/utils/format'
 import { klinePoolsOf, priceTopicOf, transactionTopicOf, windowSlot } from '@/utils/tokenRealtime'
 import wsClient from '@/utils/ws'
 
@@ -291,36 +326,6 @@ const creatorStatus = (raw) => {
   if (v === 'clear' || v === 'cc' || v === 'exit' || v === 'sold') return 'clear'
   return ''
 }
-const socialField = (detail, keys) => {
-  const bags = [detail, detail && detail.links, detail && detail.socials, detail && detail.social]
-  for (const bag of bags) {
-    if (!bag || typeof bag !== 'object') continue
-    for (const key of keys) {
-      if (has(bag[key])) return String(bag[key]).trim()
-    }
-  }
-  return ''
-}
-const externalUrl = (raw) => {
-  const text = String(raw || '').trim()
-  if (!text) return ''
-  if (/^https?:\/\//i.test(text)) return text
-  return `https://${text}`
-}
-const CAPSULE_ICONS = {
-  top10:
-    '<svg viewBox="0 0 12 12" fill="none"><circle cx="4.2" cy="4" r="1.5" stroke="currentColor" stroke-width="1"/><path d="M1.6 10c0-1.5 1.1-2.4 2.6-2.4s2.6.9 2.6 2.4" stroke="currentColor" stroke-width="1" stroke-linecap="round"/><circle cx="8.3" cy="4.5" r="1.15" stroke="currentColor" stroke-width="1"/><path d="M8 7.4c1.3 0 2.3.8 2.3 2.1" stroke="currentColor" stroke-width="1" stroke-linecap="round"/></svg>',
-  dev:
-    '<svg viewBox="0 0 12 12" fill="none"><path d="M2 9.2V4.2l2.2 1.7L6 2.4l1.8 3.5L10 4.2v5" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/></svg>',
-  holders:
-    '<svg viewBox="0 0 12 12" fill="none"><circle cx="6" cy="4" r="1.7" stroke="currentColor" stroke-width="1"/><path d="M2.2 10.2c.3-1.9 1.8-3 3.8-3s3.5 1.1 3.8 3" stroke="currentColor" stroke-width="1" stroke-linecap="round"/></svg>',
-  smart:
-    '<svg viewBox="0 0 12 12" fill="none"><path d="M6.6 1.2L2.6 6.6h2.8L5.2 10.8l4.2-5.6H6.6L6.6 1.2z" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/></svg>',
-  insider:
-    '<svg viewBox="0 0 12 12" fill="none"><path d="M1.2 6s1.7-3.2 4.8-3.2S10.8 6 10.8 6 9.1 9.2 6 9.2 1.2 6 1.2 6z" stroke="currentColor" stroke-width="1"/><circle cx="6" cy="6" r="1.2" stroke="currentColor" stroke-width="1"/></svg>',
-  sniper:
-    '<svg viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="3.2" stroke="currentColor" stroke-width="1"/><path d="M6 1.2v2M6 8.8v2M1.2 6h2M8.8 6h2" stroke="currentColor" stroke-width="1" stroke-linecap="round"/></svg>'
-}
 const formatHolderCount = (count) => {
   if (count >= 1000000) {
     const v = count / 1000000
@@ -344,12 +349,23 @@ export default {
     TokenSecurityPanel,
     TokenShareSheet,
     TokenHoldingsPanel,
-    TradeQuickSheet
+    TradeQuickSheet,
+    TokenDetailSheets,
+    [PullRefresh.name]: PullRefresh
   },
   data() {
     return {
       placeholder,
       copyIcon,
+      starIcon,
+      starFilledIcon,
+      shareIcon,
+      priceConvertIcon,
+      aiIcon,
+      searchIcon,
+      sheetKind: '',
+      activeTag: {},
+      refreshing: false,
       detail: null,
       loading: false,
       logoBroken: false,
@@ -392,11 +408,28 @@ export default {
       return chainLabel(this.chain)
     },
     addressText() {
-      return shortAddress(this.address, 4, 4)
+      const a = this.address
+      if (a.length <= 10) return a
+      return `${a.slice(0, 4)}***${a.slice(-4)}`
+    },
+    tokenAge() {
+      const raw = this.detail && this.detail.created_at
+      if (!raw) return ''
+      const text = String(raw).trim()
+      let ms
+      if (/^\d+$/.test(text)) ms = Number(text) > 20000000000 ? Number(text) : Number(text) * 1000
+      else ms = new Date(text).getTime()
+      if (!Number.isFinite(ms)) return ''
+      const diff = Math.max(0, Date.now() - ms)
+      const s = Math.floor(diff / 1000)
+      if (s < 60) return `${Math.max(1, s)}s`
+      if (s < 3600) return `${Math.floor(s / 60)}m`
+      if (s < 86400) return `${Math.floor(s / 3600)}h`
+      return `${Math.floor(s / 86400)}d`
     },
     bonding() {
       const d = this.detail || {}
-      const curve = Number(d.bonding_curve)
+      const curve = Number(String(d.bonding_curve ?? '').replace('%', ''))
       if (curve > 0 && curve < 100) return Math.floor(curve)
       const p = Number(d.progress)
       if (!Number.isNaN(p) && p > 0 && p < 1) return Math.round(p * 100)
@@ -422,6 +455,14 @@ export default {
       const supply = Number(d.circulating_supply || d.total_supply)
       if (price > 0 && supply > 0) return String(supply * price)
       return null
+    },
+    chartSupply() {
+      const d = this.detail || {}
+      const supply = Number(d.total_supply || d.circulating_supply)
+      if (supply > 0) return supply
+      const cap = Number(d.market_cap)
+      const price = Number(d.last_price_usd)
+      return cap > 0 && price > 0 ? cap / price : 0
     },
     headlineText() {
       return this.showPrice ? this.priceText : formatAmount(this.marketCapValue)
@@ -461,32 +502,76 @@ export default {
       return formatCount(root)
     },
     socialLinks() {
-      const d = this.detail || {}
-      const links = [
-        { name: 'x', url: externalUrl(socialField(d, ['twitter_url', 'twitter'])) },
-        { name: 'telegram', url: externalUrl(socialField(d, ['telegram_url', 'telegram'])) },
-        { name: 'web', url: externalUrl(socialField(d, ['website_url', 'website'])) }
-      ]
-      return links.filter((link) => link.url)
+      const icons = {
+        x: socialXIcon,
+        web: socialWebIcon,
+        telegram: socialTgIcon,
+        tiktok: socialTiktokIcon,
+        instagram: socialIgIcon,
+        youtube: socialYtIcon,
+        discord: socialDiscordIcon
+      }
+      return socialLinksOf(this.detail).map((link) => ({ ...link, small: icons[link.name] }))
     },
-    securityChip() {
+    isSolana() {
+      return this.chain === 'solana' || this.chain === 'sol'
+    },
+    securityPending() {
       const d = this.detail || {}
       const security = d.security
-      const hasSecurity = !!(security && typeof security === 'object' && Object.keys(security).length)
-      if (d.security_status === 'pending' && !hasSecurity) {
-        return { label: this.$t('trade.securityPending'), tone: 'is-muted' }
+      return d.security_status === 'pending' && !(security && Object.keys(security).length)
+    },
+    securityItems() {
+      const s = this.detail && this.detail.security
+      if (!s || typeof s !== 'object' || !Object.keys(s).length) return []
+      const honeypot = { key: 'honeypot', label: this.isEn ? 'Honeypot' : '貔貅', icon: tagPixiuIcon, yes: !!s.is_honeypot, safe: !s.is_honeypot }
+      const blacklistFlag = !!(s.is_black_listed || s.is_blacklisted || s.is_blacklist)
+      const blacklist = { key: 'blacklist', label: this.isEn ? 'Blacklist' : '黑名单', icon: tagBlacklistIcon, yes: blacklistFlag, safe: !blacklistFlag }
+      const renounceFlag = !(s.can_take_back_ownership || s.can_take_back_owner)
+      const renounce = { key: 'renounce', label: this.isEn ? 'Renounced' : '弃权', icon: tagRenounceIcon, yes: renounceFlag, safe: renounceFlag }
+      const openSource = { key: 'open', label: this.isEn ? 'Open source' : '开源', icon: tagOpenSourceIcon, yes: !!s.is_open_source, safe: !!s.is_open_source }
+      const freeze = { key: 'freeze', label: this.isEn ? 'Not freezable' : '不可冻结', icon: tagOpenSourceIcon, yes: !s.freezable, safe: !s.freezable }
+      return [honeypot, this.isSolana ? freeze : openSource, blacklist, renounce]
+    },
+    chipSecurityItems() {
+      const items = this.securityItems
+      if (!this.isSolana) return items
+      const byKey = Object.fromEntries(items.map((i) => [i.key, i]))
+      return [byKey.renounce, byKey.blacklist, byKey.honeypot].filter(Boolean)
+    },
+    securityChip() {
+      return this.securityItems.length ? {} : null
+    },
+    taxInfo() {
+      const d = this.detail || {}
+      const s = d.security || {}
+      const tax = d.tax || {}
+      return {
+        buy: s.buy_tax_str || tax.buy_tax_str || '',
+        sell: s.sell_tax_str || tax.sell_tax_str || '',
+        tokenBuy: s.token_buy_tax_str || tax.token_buy_tax_str || '',
+        tokenSell: s.token_sell_tax_str || tax.token_sell_tax_str || '',
+        platformName: s.platform_name || tax.platform_name || '',
+        platformFee: s.platform_fee_str || tax.platform_fee_str || ''
       }
-      if (!hasSecurity) return null
-      const risky = !!(
-        security.is_honeypot ||
-        security.cannot_buy ||
-        security.cannot_sell_all ||
-        security.non_transferable ||
-        security.self_destruct
-      )
-      return risky
-        ? { label: this.$t('trade.securityWarning'), tone: 'is-danger' }
-        : { label: this.$t('trade.securityPassed'), tone: 'is-ok' }
+    },
+    highTax() {
+      const d = this.detail || {}
+      const s = d.security || {}
+      const tax = d.tax || {}
+      if (typeof s.swap_fee_high === 'boolean') return s.swap_fee_high
+      if (typeof tax.swap_fee_high === 'boolean') return tax.swap_fee_high
+      return parseFloat(String(this.taxInfo.buy).replace('%', '')) >= 10 || parseFloat(String(this.taxInfo.sell).replace('%', '')) >= 10
+    },
+    feeText() {
+      const raw = String((this.detail && this.detail.total_fee) ?? '').trim()
+      if (!raw) return '0'
+      const n = Number(raw)
+      if (!Number.isFinite(n)) return raw
+      return String(n)
+    },
+    nativeSymbol() {
+      return { bsc: 'BNB', solana: 'SOL', sol: 'SOL', base: 'ETH', ethereum: 'ETH', arbitrum: 'ETH', polygon: 'POL', anubis: 'DAI', robinhood: 'ETH' }[this.chain] || ''
     },
     capsules() {
       const d = this.detail || {}
@@ -507,14 +592,63 @@ export default {
         ['sniper_holdings_percentage', 'sniper_hold_percent', 'sniper_rate'],
         'sniper'
       )
-      return [
-        { key: 'top10', icon: 'top10', title: this.$t('trade.metricTop10'), label: top || '--', tone: top ? 'is-ok' : 'is-muted' },
-        { key: 'dev', icon: 'dev', title: this.$t('trade.metricDev'), label: dev.label, tone: dev.tone },
-        { key: 'holders', icon: 'holders', title: this.$t('trade.holders'), label: holders, tone: holders === '--' ? 'is-muted' : '' },
-        { key: 'smart', icon: 'smart', title: this.$t('trade.metricSmart'), label: smart.label, tone: smart.success ? 'is-ok' : 'is-muted' },
-        { key: 'insider', icon: 'insider', title: this.$t('trade.metricInsider'), label: insider.label, tone: insider.success ? 'is-ok' : 'is-muted' },
-        { key: 'sniper', icon: 'sniper', title: this.$t('trade.metricSniper'), label: sniper.label, tone: sniper.success ? 'is-ok' : 'is-muted' }
+      const tokenBuy = this.taxInfo.tokenBuy || '--'
+      const tokenSell = this.taxInfo.tokenSell || '--'
+      const list = [
+        { key: 'tax', iconSrc: metricMutationIcon, label: `${tokenBuy} / ${tokenSell}`, tone: this.highTax ? 'is-danger' : '' }
       ]
+      if (this.highTax) list.push({ key: 'highTax', label: this.isEn ? 'High tax' : '高税' })
+      list.push({ key: 'fee', label: this.feeText })
+      list.push({
+        key: 'top10',
+        iconSrc: metricTop10Icon,
+        label: top || '--',
+        tone: top ? 'is-ok' : '',
+        title: this.isEn ? 'Top 10 holdings' : 'Top10 持仓',
+        description: this.isEn ? 'Share of tokens held by the top 10 addresses' : '持仓前 10 地址合计持有的代币占比'
+      })
+      const devStatus = creatorStatus(pick(this.detail, ['creator_status', 'dev_status']))
+      if (devStatus) {
+        const devIcons = { buy: metricDevBuyIcon, sell: metricDevSellIcon, clear: metricDevClearIcon }
+        const devDefs = {
+          buy: [this.isEn ? 'Developer added' : '开发者加仓', this.isEn ? 'The developer is buying the token' : '开发者正在买入代币'],
+          sell: [this.isEn ? 'Developer reduced' : '开发者减仓', this.isEn ? 'The developer is selling the token' : '开发者正在卖出代币'],
+          clear: [this.isEn ? 'Developer exited' : '开发者清仓', this.isEn ? 'The developer sold all tokens' : '开发者已卖出全部代币']
+        }
+        list.push({ key: 'dev', iconSrc: devIcons[devStatus], label: dev.label, tone: dev.tone, title: devDefs[devStatus][0], description: devDefs[devStatus][1] })
+      }
+      list.push({
+        key: 'holders',
+        iconSrc: metricWalletIcon,
+        label: holders,
+        title: this.isEn ? 'Holder addresses' : '持币地址数',
+        description: this.isEn ? 'Number of addresses currently holding this token' : '当前持有该代币的地址数量'
+      })
+      list.push({
+        key: 'smart',
+        iconSrc: metricSmartIcon,
+        label: smart.label,
+        tone: smart.success ? 'is-ok' : '',
+        title: this.isEn ? 'Smart money holdings' : '聪明钱持仓',
+        description: this.isEn ? 'Share held by addresses marked as smart money' : '被标记为聪明钱的地址合计持有的代币占比'
+      })
+      list.push({
+        key: 'insider',
+        iconSrc: metricInsiderIcon,
+        label: insider.label,
+        tone: insider.success ? 'is-ok' : '',
+        title: this.isEn ? 'Insiders' : '老鼠仓',
+        description: this.isEn ? 'Share held by suspected insider addresses' : '疑似老鼠仓地址合计持有的代币占比'
+      })
+      list.push({
+        key: 'sniper',
+        iconSrc: metricSniperIcon,
+        label: sniper.label,
+        tone: sniper.success ? 'is-ok' : '',
+        title: this.isEn ? 'Snipers' : '狙击者',
+        description: this.isEn ? 'Share held by sniper addresses' : '狙击者地址合计持有的代币占比'
+      })
+      return list
     },
     devCapsule() {
       const status = creatorStatus(pick(this.detail, ['creator_status', 'dev_status']))
@@ -584,9 +718,6 @@ export default {
     this.unsubWs()
   },
   methods: {
-    capsuleIcon(name) {
-      return CAPSULE_ICONS[name] || ''
-    },
     rateCapsule(keys, countKey) {
       const percent = pctLabel(pick(this.detail, keys))
       if (percent) return { label: percent, success: true }
@@ -614,7 +745,7 @@ export default {
       this.holderApiTotal = null
       this.holderCountReady = false
       this.sparkline = []
-      this.parentTab = 'market'
+      this.parentTab = this.$route.query.tab === 'security' ? 'security' : this.$route.query.tab === 'info' ? 'info' : 'market'
       this.subTab = 'holders'
       this.visited = { trades: false, holders: true, pools: false, holdings: false }
       this.loadDetail()
@@ -749,6 +880,30 @@ export default {
     goTrade() {
       this.$router.push({ path: '/trade', query: { chain: this.chain, address: this.address } })
     },
+    onCapsule(c) {
+      if (c.key === 'tax') this.sheetKind = 'tax'
+      else if (c.key === 'highTax') this.sheetKind = 'highTax'
+      else if (c.key === 'fee') this.sheetKind = 'fee'
+      else if (c.key === 'smart') this.sheetKind = 'smart'
+      else {
+        this.activeTag = { icon: c.iconSrc, title: c.title, description: c.description }
+        this.sheetKind = 'tag'
+      }
+    },
+    async refreshInfo(done) {
+      try {
+        await this.loadDetail()
+      } finally {
+        if (typeof done === 'function') done()
+      }
+    },
+    async onRefresh() {
+      try {
+        await this.loadDetail()
+      } finally {
+        this.refreshing = false
+      }
+    },
     openQuick(side) {
       // Guest can preview the sheet; submit still redirects to login.
       this.quickSide = side
@@ -839,14 +994,45 @@ export default {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  &__chain-tag {
-    flex-shrink: 0;
-    padding: 2px 10px;
-    border-radius: 6px;
-    background: var(--bg-card);
-    color: var(--text-tertiary);
-    font-size: 18px;
-    line-height: 24px;
+  &__age {
+    display: inline-flex;
+    align-items: center;
+    height: 36px;
+    padding: 0 6px;
+    border-radius: 8px;
+    background: #1e1e1e;
+    color: var(--text-primary);
+    font-size: 20px;
+  }
+  &__progress {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    em {
+      font-style: normal;
+      font-size: 20px;
+      line-height: 28px;
+      color: #03c376;
+    }
+    i {
+      display: block;
+      width: 40px;
+      height: 4px;
+      margin-top: 2px;
+      border-radius: 20px;
+      background: #1e1e1e;
+      overflow: hidden;
+      b {
+        display: block;
+        height: 100%;
+        background: #03c376;
+      }
+    }
+  }
+  &__sep {
+    width: 2px;
+    height: 24px;
+    background: var(--border);
   }
   &__addr {
     display: inline-flex;
@@ -859,17 +1045,15 @@ export default {
     cursor: pointer;
   }
   &__bonding {
-    padding: 0 8px;
-    border-radius: 6px;
-    background: rgba(3, 195, 118, 0.14);
-    color: var(--accent);
-    font-size: 18px;
-    line-height: 24px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-right: 8px;
     flex-shrink: 0;
   }
   &__copy {
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
     opacity: 0.72;
     display: block;
     flex-shrink: 0;
@@ -883,13 +1067,18 @@ export default {
     color: var(--text-secondary);
     cursor: pointer;
     flex-shrink: 0;
-    svg {
-      width: 36px;
-      height: 36px;
+    width: 40px;
+    img {
+      width: 40px;
+      height: 40px;
       display: block;
     }
-    &.is-fav {
-      color: var(--warning);
+    &--share {
+      margin-left: 12px;
+      margin-right: 8px;
+      img {
+        opacity: 0.7;
+      }
     }
   }
   &__state {
@@ -919,31 +1108,31 @@ export default {
   z-index: 19;
   display: flex;
   align-items: center;
-  gap: 44px;
-  height: 76px;
-  padding: 0 32px;
+  gap: 0;
+  height: 88px;
+  padding: 0 16px;
   background: var(--bg);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 2px solid var(--border);
   &__item {
     position: relative;
-    height: 76px;
-    line-height: 76px;
-    font-size: 28px;
+    height: 88px;
+    line-height: 88px;
+    padding: 0 16px;
+    font-size: 32px;
+    font-weight: 500;
     color: var(--text-tertiary);
     cursor: pointer;
     &.is-active {
       color: var(--text-primary);
-      font-weight: 600;
       &::after {
         content: '';
         position: absolute;
-        left: 50%;
+        left: 16px;
+        right: 16px;
         bottom: 0;
-        transform: translateX(-50%);
-        width: 44px;
         height: 6px;
-        border-radius: 6px;
-        background: var(--accent);
+        border-radius: 2px;
+        background: var(--text-primary);
       }
     }
   }
@@ -968,10 +1157,10 @@ export default {
     border: 0;
     background: transparent;
     color: var(--text-tertiary);
-    font-size: 22px;
+    font-size: 24px;
     line-height: 32px;
     cursor: pointer;
-    svg {
+    img {
       width: 28px;
       height: 28px;
       display: block;
@@ -1045,30 +1234,55 @@ export default {
   align-items: center;
   gap: 8px;
   height: 44px;
-  padding: 0 10px;
+  padding: 0 8px;
+  border: 0;
   border-radius: 8px;
-  background: var(--bg-card);
+  background: #1e1e1e;
+  &__ai,
   &__link {
-    display: flex;
-    color: var(--text-primary);
-    svg {
-      width: 24px;
-      height: 24px;
-      display: block;
-    }
+    width: 24px;
+    height: 24px;
+    display: block;
+  }
+  &__sep {
+    width: 2px;
+    height: 24px;
+    background: rgba(255, 255, 255, 0.08);
   }
 }
 
 .sec-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   height: 44px;
   padding: 0 12px;
   border: 0;
   border-radius: 8px;
-  background: var(--bg-card);
+  background: #1e1e1e;
   font-size: 20px;
-  line-height: 44px;
+  line-height: 28px;
   color: var(--text-primary);
   cursor: pointer;
+  > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    &.up {
+      color: #03c376;
+    }
+    &.down {
+      color: #fa5151;
+    }
+  }
+  img {
+    width: 24px;
+    height: 24px;
+    &.renounce {
+      width: 22px;
+      height: 22px;
+    }
+  }
   &.is-ok {
     color: var(--up);
   }
@@ -1082,7 +1296,8 @@ export default {
 
 .capsules {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 14px;
   margin-top: 24px;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
@@ -1094,16 +1309,23 @@ export default {
 .capsule {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   height: 44px;
-  padding: 0 12px;
+  padding: 0 8px;
+  border: 0;
   border-radius: 8px;
-  background: var(--bg-card);
+  background: #1e1e1e;
   color: var(--text-primary);
   font-size: 20px;
   line-height: 28px;
   white-space: nowrap;
   flex-shrink: 0;
+  &.is-high {
+    border-radius: 4px;
+    background: #fa5151;
+    color: #fff;
+    font-weight: 500;
+  }
   &.is-ok {
     color: var(--up);
   }
@@ -1122,7 +1344,19 @@ export default {
     color: var(--text-tertiary);
   }
   &__value {
-    font-weight: 500;
+    font-weight: 400;
+  }
+  &__img {
+    width: 24px;
+    height: 24px;
+  }
+  &__chain {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+  }
+  &__f {
+    font-size: 20px;
   }
   &__icon {
     display: flex;
@@ -1183,22 +1417,21 @@ export default {
   bottom: 0;
   z-index: 30;
   display: flex;
-  gap: 20px;
-  padding: 16px 32px calc(16px + env(safe-area-inset-bottom));
+  gap: 32px;
+  padding: 32px 32px calc(32px + env(safe-area-inset-bottom));
   background: var(--bg);
   border-top: 1px solid var(--border);
   &__btn {
     flex: 1;
-    height: 84px;
+    height: 80px;
     border-radius: 999px;
     border: none;
-    font-size: 28px;
-    font-weight: 600;
+    font-size: 30px;
+    font-weight: 500;
     cursor: pointer;
     &.is-trade {
-      background: var(--bg-card);
+      background: #272727;
       color: var(--text-primary);
-      border: 1px solid var(--border);
     }
     &.is-quick {
       background: var(--accent);

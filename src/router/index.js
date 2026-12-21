@@ -30,6 +30,8 @@ const routes = [
   { path: '/profile/wallet', name: 'WalletManage', component: () => import('@/views/WalletManage.vue'), meta: { title: '钱包管理', hideTabBar: true } },
   { path: '/profile/invite', name: 'Invite', component: () => import('@/views/Invite.vue'), meta: { title: '邀请返佣', hideTabBar: true } },
   { path: '/profile/trade-presets', name: 'TradePresets', component: () => import('@/views/TradePresets.vue'), meta: { title: '交易预设', hideTabBar: true } },
+  { path: '/trade/preferences', name: 'TradePreferences', component: () => import('@/views/TradePreferences.vue'), meta: { title: '偏好设置', hideTabBar: true } },
+  { path: '/trade/order/:id', name: 'TradeOrderDetail', component: () => import('@/views/TradeOrderDetail.vue'), meta: { title: '订单详情', hideTabBar: true } },
   {
     path: '/token/:chain/:address',
     name: 'TokenDetail',

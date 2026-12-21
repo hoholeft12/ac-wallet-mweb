@@ -1,5 +1,5 @@
 <template>
-  <section class="info-tab">
+  <van-pull-refresh v-model="refreshing" class="info-tab" pulling-text=" " loosing-text=" " loading-text=" " @refresh="$emit('refresh', () => { refreshing = false })">
     <div class="info-head">
       <img class="info-head__logo" :src="logo || placeholder" alt="" @error="onLogoError" />
       <div class="info-head__meta">
@@ -26,10 +26,14 @@
     <template v-if="descriptionText">
       <div class="info-section-title">{{ $t('trade.infoAiTitle') }}</div>
       <div class="info-ai">
-        <p class="info-ai__text" :class="{ 'is-clamped': !descExpanded }">{{ descriptionText }}</p>
-        <span v-if="descriptionText.length > 72" class="info-ai__toggle" @click="descExpanded = !descExpanded">
-          {{ descExpanded ? $t('trade.collapse') : $t('trade.expand') }}
-        </span>
+        <p v-if="descExpanded || !aiOverflow" ref="aiText" class="info-ai__text">
+          {{ descriptionText }}
+          <span v-if="descExpanded" class="info-ai__toggle" @click="descExpanded = false">{{ $t('trade.collapse') }}</span>
+        </p>
+        <p v-else class="info-ai__text" @click="descExpanded = true">
+          {{ aiPreview }}...<span class="info-ai__toggle">{{ $t('trade.expand') }}</span>
+        </p>
+        <p ref="aiMeasure" class="info-ai__text info-ai__measure" aria-hidden="true">{{ descriptionText }}</p>
       </div>
       <p class="info-ai__hint">{{ $t('trade.infoAiDisclaimer') }}</p>
     </template>
@@ -46,7 +50,7 @@
           rel="noopener noreferrer"
           :aria-label="s.label"
         >
-          <span>{{ s.mark }}</span>
+          <img :src="s.icon" alt="" />
         </a>
       </div>
     </template>
@@ -102,12 +106,21 @@
         </span>
       </div>
     </div>
-  </section>
+  </van-pull-refresh>
 </template>
 
 <script>
-import { showToast } from 'vant'
-import copyIcon from '@/assets/images/home/copy.svg'
+import { showToast, PullRefresh } from 'vant'
+import { fullDateTime } from './tokenActivity'
+import copyIcon from '@/assets/images/token-detail/copy_dark.svg'
+import infoX from '@/assets/images/token-detail/info_social_x_dark.svg'
+import infoWeb from '@/assets/images/token-detail/info_social_web_dark.svg'
+import infoTg from '@/assets/images/token-detail/info_social_tg_dark.svg'
+import infoTiktok from '@/assets/images/token-detail/info_social_tiktok_dark.svg'
+import infoIg from '@/assets/images/token-detail/info_social_ig_dark.svg'
+import infoYt from '@/assets/images/token-detail/info_social_yt_dark.svg'
+import infoDiscord from '@/assets/images/token-detail/social_discord.svg'
+import { socialLinksOf } from '@/components/token/TokenDetailSheets.vue'
 import placeholder from '@/assets/images/home/token_placeholder_dark.svg'
 import { copyText } from '@/utils/clipboard'
 import { formatAmount, formatSignedPercent } from '@/utils/format'
@@ -122,15 +135,6 @@ const WINDOWS = [
   { key: '24h', label: '24H' }
 ]
 
-function formatCreatedAt(raw) {
-  if (!has(raw)) return '--'
-  const n = Number(raw)
-  const d = !Number.isNaN(n) && n > 0 ? new Date(n > 1e12 ? n : n * 1000) : new Date(raw)
-  if (Number.isNaN(d.getTime())) return String(raw)
-  const p = (x) => String(x).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
-}
-
 function starAddr(addr) {
   const a = String(addr || '')
   if (a.length <= 10) return a || '--'
@@ -139,19 +143,30 @@ function starAddr(addr) {
 
 export default {
   name: 'TokenInfoPanel',
+  components: { [PullRefresh.name]: PullRefresh },
   props: {
     token: { type: Object, default: () => ({}) },
     chain: { type: String, required: true },
     address: { type: String, required: true }
   },
+  emits: ['refresh'],
   data() {
     return {
       copyIcon,
       placeholder,
       logoBroken: false,
       activeWindow: '24h',
-      descExpanded: false
+      descExpanded: false,
+      refreshing: false,
+      aiOverflow: false,
+      aiPreview: ''
     }
+  },
+  mounted() {
+    this.measureAi()
+  },
+  updated() {
+    this.measureAi()
   },
   computed: {
     logo() {
@@ -165,7 +180,7 @@ export default {
     },
     createdText() {
       const t = this.token || {}
-      return formatCreatedAt(t.created_at || t.open_timestamp)
+      return fullDateTime(t.block_created_at || t.created_at || t.open_timestamp)
     },
     windowChips() {
       const windows = (this.token && this.token.windows) || {}
@@ -239,16 +254,20 @@ export default {
     },
     descriptionText() {
       const t = this.token || {}
-      return String(t.ai_description || t.description || '').trim()
+      const zh = String(t.rsample_background || '').trim()
+      const en = String(t.rsample_background_en || '').trim()
+      if (this.$i18n.locale === 'en') {
+        if (en) return en
+        if (zh) return zh
+      } else {
+        if (zh) return zh
+        if (en) return en
+      }
+      return String(t.description || '').trim()
     },
     socialLinks() {
-      const t = this.token || {}
-      return [
-        { key: 'website', label: 'Website', mark: 'W', url: t.website_url },
-        { key: 'twitter', label: 'X', mark: 'X', url: t.twitter_url },
-        { key: 'telegram', label: 'Telegram', mark: 'T', url: t.telegram_url },
-        { key: 'discord', label: 'Discord', mark: 'D', url: t.discord_url }
-      ].filter((item) => item.url && /^https?:\/\//i.test(item.url))
+      const icons = { x: infoX, web: infoWeb, telegram: infoTg, tiktok: infoTiktok, instagram: infoIg, youtube: infoYt, discord: infoDiscord }
+      return socialLinksOf(this.token).map((link) => ({ key: link.name, label: link.name, url: link.url, icon: icons[link.name] }))
     }
   },
   watch: {
@@ -258,6 +277,27 @@ export default {
     }
   },
   methods: {
+    measureAi() {
+      const el = this.$refs.aiMeasure
+      if (!el || this.descExpanded) return
+      const lineHeight = parseFloat(getComputedStyle(el).lineHeight) || 32
+      const maxHeight = lineHeight * 3 + 1
+      const overflow = el.scrollHeight > maxHeight
+      let preview = this.descriptionText
+      if (overflow) {
+        const label = this.$t('trade.expand')
+        let end = preview.length
+        while (end > 0) {
+          el.textContent = `${preview.slice(0, end)}...${label}`
+          if (el.scrollHeight <= maxHeight) break
+          end -= 1
+        }
+        preview = preview.slice(0, end).replace(/\s+$/, '')
+        el.textContent = this.descriptionText
+      }
+      if (overflow !== this.aiOverflow) this.aiOverflow = overflow
+      if (preview !== this.aiPreview) this.aiPreview = preview
+    },
     onLogoError() {
       this.logoBroken = true
     },
@@ -362,6 +402,7 @@ export default {
 }
 
 .info-ai {
+  position: relative;
   margin: 0 32px;
   padding: 32px;
   border-radius: 24px;
@@ -379,11 +420,18 @@ export default {
     }
   }
   &__toggle {
-    display: inline-block;
-    margin-top: 8px;
+    display: inline;
+    margin-left: 4px;
     font-size: 24px;
     color: var(--accent);
     cursor: pointer;
+  }
+  &__measure {
+    position: absolute;
+    left: 0;
+    right: 0;
+    visibility: hidden;
+    pointer-events: none;
   }
   &__hint {
     margin: 12px 32px 0;
@@ -400,15 +448,15 @@ export default {
   &__icon {
     width: 48px;
     height: 48px;
-    border-radius: 50%;
-    background: var(--bg-card);
-    color: var(--text-primary);
     display: flex;
     align-items: center;
     justify-content: center;
     text-decoration: none;
-    font-size: 22px;
-    font-weight: 600;
+    img {
+      width: 48px;
+      height: 48px;
+      display: block;
+    }
   }
 }
 

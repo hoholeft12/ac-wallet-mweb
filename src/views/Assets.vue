@@ -374,6 +374,13 @@ export default {
       this.load()
       loadUserProfile()
     }
+    this._onTradeUpdated = () => {
+      if (getToken()) this.load()
+    }
+    window.addEventListener('astracore:trade-updated', this._onTradeUpdated)
+  },
+  beforeUnmount() {
+    window.removeEventListener('astracore:trade-updated', this._onTradeUpdated)
   },
   activated() {
     // keep-alive safe: re-check login state when returning from /login

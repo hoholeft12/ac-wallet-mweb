@@ -1,10 +1,6 @@
 <template>
   <div class="holdings">
-    <div v-if="!loggedIn" class="holdings__guest">
-      <p>{{ $t('trade.holdingsLogin') }}</p>
-      <button type="button" class="holdings__login" @click="goLogin">{{ $t('trade.loginAction') }}</button>
-    </div>
-    <div v-else-if="loading" class="holdings__state">
+    <div v-if="loading" class="holdings__state">
       <van-loading size="24" color="#8C8C8C" />
     </div>
     <template v-else>
@@ -24,7 +20,10 @@
         <span class="holdings__col-b">{{ isEn ? 'Value/Price' : '价值/价格' }}</span>
         <span class="holdings__col-c">Txn</span>
       </div>
-      <div v-if="!trades.length" class="holdings__empty">{{ $t('trade.holdingsEmpty') }}</div>
+      <div v-if="!trades.length" class="holdings__empty">
+        <span class="holdings__empty-art"><img :src="emptyDoc" alt="" /><img class="badge" :src="emptyBadge" alt="" /></span>
+        <p>{{ isEn ? 'No holdings' : '暂无持仓' }}</p>
+      </div>
       <div v-for="row in trades" :key="row.id" class="holdings__row">
         <div class="holdings__col-a">
           <div class="holdings__side" :class="row.buy ? 'up' : 'down'">
@@ -38,7 +37,8 @@
           <div class="holdings__meta">{{ row.price }}</div>
         </div>
         <div class="holdings__col-c">
-          <div class="holdings__value">{{ row.hash }}</div>
+          <img v-if="row.url" class="holdings__txn" :src="txnIconSrc" alt="Txn" @click="openTxn(row)" />
+          <span v-else>--</span>
         </div>
       </div>
     </template>
@@ -51,8 +51,8 @@ import { getBalances } from '@/api/assets'
 import { getTradeOrders } from '@/api/trade'
 import { getToken as getAuthToken } from '@/utils/request'
 import { loadWallets, walletFor, displayAmount } from '@/utils/trade'
-import { formatAmount, formatPrice, formatSignedPercent, formatTimeAgo, shortAddress } from '@/utils/format'
-import { goLogin } from '@/utils/loginRedirect'
+import { formatAmount, formatPrice, formatSignedPercent } from '@/utils/format'
+import { emptyBadge, emptyDoc, fullDateTime, txExplorerUrl, txnIcon } from './tokenActivity'
 
 const has = (v) => v !== null && v !== undefined && v !== ''
 
@@ -64,6 +64,8 @@ export default {
   },
   data() {
     return {
+      emptyDoc,
+      emptyBadge,
       loggedIn: !!getAuthToken(),
       loading: false,
       amount: '0',
@@ -77,6 +79,9 @@ export default {
   computed: {
     isEn() {
       return this.$i18n.locale === 'en'
+    },
+    txnIconSrc() {
+      return txnIcon(this.chain)
     },
     amountText() {
       return displayAmount(this.amount, 6)
@@ -106,8 +111,8 @@ export default {
     this.load()
   },
   methods: {
-    goLogin() {
-      goLogin(this.$router, this.$route.fullPath)
+    openTxn(row) {
+      if (row.url) window.open(row.url, '_blank', 'noopener')
     },
     walletHolding(balances, chain, address) {
       const groups = Object.values(balances || {}).flatMap((g) => (Array.isArray(g) ? g : [g]))
@@ -122,7 +127,10 @@ export default {
     },
     async load() {
       this.loggedIn = !!getAuthToken()
-      if (!this.loggedIn) return
+      if (!this.loggedIn) {
+        this.trades = []
+        return
+      }
       this.loading = true
       try {
         const wallets = await loadWallets()
@@ -159,10 +167,10 @@ export default {
             id: o.id,
             buy,
             amount: displayAmount(buy ? o.amount_out || base.amount || o.amount_in : o.amount_in, 4),
-            time: formatTimeAgo(o.created_at),
-            usd: Number(o.amount_in_value_usd) > 0 ? formatAmount(o.amount_in_value_usd) : '--',
-            price: o.executed_price ? formatPrice(o.executed_price) : '--',
-            hash: shortAddress(o.tx_hash || o.hash || '', 4, 4) || '--'
+            time: fullDateTime(o.created_at),
+            usd: Number(o.executed_value_usd || o.amount_in_value_usd) > 0 ? formatAmount(o.executed_value_usd || o.amount_in_value_usd) : '--',
+            price: o.executed_price && Number(o.executed_price) > 0 ? formatPrice(o.executed_price) : '--',
+            url: txExplorerUrl(this.chain, o.transaction_id || o.tx_hash || o.hash || '', o.explorer_url)
           }
         })
       } catch (e) {
@@ -259,7 +267,34 @@ export default {
     color: var(--text-tertiary);
   }
   &__row {
-    min-height: 124px;
+    height: 124px;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  &__txn {
+    width: 32px;
+    height: 32px;
+  }
+  &__empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  &__empty-art {
+    position: relative;
+    width: 160px;
+    height: 160px;
+    img {
+      width: 100%;
+      height: 100%;
+    }
+    .badge {
+      position: absolute;
+      right: 8px;
+      bottom: 16px;
+      width: 64px;
+      height: 64px;
+    }
   }
   &__col-a {
     flex: 1.6;

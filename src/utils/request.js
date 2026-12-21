@@ -11,8 +11,18 @@ export const getToken = () => {
     return ''
   }
 }
-export const setToken = (token) => localStorage.setItem(TOKEN_KEY, token)
-export const clearToken = () => localStorage.removeItem(TOKEN_KEY)
+function notifyAuthChange() {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new Event('astracore:auth-change'))
+}
+export const setToken = (token) => {
+  localStorage.setItem(TOKEN_KEY, token)
+  notifyAuthChange()
+}
+export const clearToken = () => {
+  localStorage.removeItem(TOKEN_KEY)
+  notifyAuthChange()
+}
 
 const service = axios.create({
   baseURL: process.env.VUE_APP_BASE_API,

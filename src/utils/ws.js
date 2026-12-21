@@ -54,6 +54,8 @@ class AstraWsClient {
   constructor() {
     this.socket = null
     this.topics = new Map()
+    this.accountListeners = new Set()
+    this.connectedAuth = ''
     this.stateListeners = new Set()
     this.reconnectAttempt = 0
     this.reconnectTimer = null
@@ -67,17 +69,66 @@ class AstraWsClient {
    * Mobile browsers drop sockets in the background and the backoff can sit at 15s;
    * reconnect right away when the page is visible / back online and topics are still wanted.
    */
+  wantsConnection() {
+    return this.topics.size > 0 || this.accountListeners.size > 0
+  }
+
   bindWake() {
     if (this.wakeBound || !this.isSupported()) return
     this.wakeBound = true
     const wake = () => {
-      if (document.hidden || this.topics.size === 0 || this.isConnected()) return
+      if (document.hidden || !this.wantsConnection() || this.isConnected()) return
       if (this.socket && this.socket.readyState === READY_CONNECTING) return
       this.reconnectAttempt = 0
       this.connect()
     }
     document.addEventListener('visibilitychange', wake)
     window.addEventListener('online', wake)
+    window.addEventListener('astracore:auth-change', () => this.syncAuth())
+  }
+
+  /** Login/logout changes the `auth` query; reopen so account pushes belong to the current session. */
+  syncAuth() {
+    const token = getToken() || ''
+    if (!this.accountListeners.size) return
+    if (this.connectedAuth === token && (this.isConnected() || (this.socket && this.socket.readyState === READY_CONNECTING))) return
+    const previous = this.socket
+    this.socket = null
+    if (previous) {
+      try {
+        previous.onopen = null
+        previous.onmessage = null
+        previous.onerror = null
+        previous.onclose = null
+        previous.close()
+      } catch (e) {
+        // ignore
+      }
+    }
+    this.setConnected(false)
+    this.reconnectAttempt = 0
+    if (this.wantsConnection()) this.connect()
+  }
+
+  /** Receive every event on the authenticated connection, including pushes the server sends without a subscription (`order_updated`). */
+  onAccountEvent(handler) {
+    if (typeof handler !== 'function') return () => {}
+    this.bindWake()
+    this.clearIdleTimer()
+    this.accountListeners.add(handler)
+    const token = getToken() || ''
+    if (this.socket && this.connectedAuth !== token) this.syncAuth()
+    else if (this.wantsConnection()) this.connect()
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      this.accountListeners.delete(handler)
+      if (!this.wantsConnection()) {
+        this.clearReconnectTimer()
+        this.scheduleIdleClose()
+      }
+    }
   }
 
   isSupported() {
@@ -140,23 +191,23 @@ class AstraWsClient {
 
   scheduleIdleClose() {
     this.clearIdleTimer()
-    if (this.topics.size > 0) return
+    if (this.wantsConnection()) return
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null
-      if (this.topics.size === 0) {
+      if (!this.wantsConnection()) {
         this.close()
       }
     }, IDLE_CLOSE_MS)
   }
 
   scheduleReconnect() {
-    if (this.manualClose || this.topics.size === 0 || !this.isSupported()) return
+    if (this.manualClose || !this.wantsConnection() || !this.isSupported()) return
     this.clearReconnectTimer()
     const delay = Math.min(MAX_RECONNECT_MS, BASE_RECONNECT_MS * Math.pow(2, this.reconnectAttempt))
     this.reconnectAttempt += 1
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null
-      if (!this.manualClose && this.topics.size > 0) {
+      if (!this.manualClose && this.wantsConnection()) {
         this.connect()
       }
     }, delay)
@@ -181,6 +232,7 @@ class AstraWsClient {
     }
 
     this.socket = ws
+    this.connectedAuth = getToken() || ''
 
     ws.onopen = () => {
       if (this.socket !== ws) return
@@ -201,6 +253,13 @@ class AstraWsClient {
         return
       }
       if (!msg || msg.type !== 'event' || !msg.topic) return
+      this.accountListeners.forEach((fn) => {
+        try {
+          fn(msg)
+        } catch (e) {
+          // never let a listener throw uncaught errors
+        }
+      })
       const handlers = this.topics.get(msg.topic)
       if (!handlers || !handlers.size) return
       handlers.forEach((fn) => {
@@ -220,7 +279,7 @@ class AstraWsClient {
       if (this.socket !== ws) return
       this.socket = null
       this.setConnected(false)
-      if (!this.manualClose && this.topics.size > 0) {
+      if (!this.manualClose && this.wantsConnection()) {
         this.scheduleReconnect()
       }
     }
@@ -274,7 +333,7 @@ class AstraWsClient {
     if (!this.isSupported()) return
     this.close()
     this.reconnectAttempt = 0
-    if (this.topics.size > 0) {
+    if (this.wantsConnection()) {
       this.connect()
     }
   }
@@ -305,6 +364,7 @@ class AstraWsClient {
 const wsClient = new AstraWsClient()
 
 export const subscribe = (topic, handler) => wsClient.subscribe(topic, handler)
+export const onAccountEvent = (handler) => wsClient.onAccountEvent(handler)
 export const isConnected = () => wsClient.isConnected()
 export const onStateChange = (listener) => wsClient.onStateChange(listener)
 export const reconnect = () => wsClient.reconnect()
