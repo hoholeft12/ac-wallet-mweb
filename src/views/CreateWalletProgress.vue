@@ -34,6 +34,9 @@
         </li>
       </ol>
 
+      <!-- Turnstile 注册人机验证：平时不可见，可疑时在这里出现勾选框 -->
+      <div ref="turnstileBox" class="create-progress__turnstile"></div>
+
       <p v-if="errorMessage" class="create-progress__error">{{ errorMessage }}</p>
     </main>
 
@@ -55,6 +58,7 @@ import { fetchDecryptedMnemonic, getWallets, pickWalletGroup } from '@/api/walle
 import { isPasskeySupported, obtainPrivyIdentityToken } from '@/utils/privy'
 import { clearPendingMnemonic, savePendingMnemonic } from '@/utils/mnemonicStore'
 import { takeLoginRedirect } from '@/utils/loginRedirect'
+import { createTurnstile, turnstileHeaders } from '@/utils/turnstile'
 
 const DEFAULT_WALLET_NAME = 'Wallet 1'
 // export-mnemonic reasons meaning "no backup possible on this page" (business api/reasons wallet.go / account.go)
@@ -111,7 +115,12 @@ export default {
     }
   },
   mounted() {
+    this.turnstile = createTurnstile(() => this.$refs.turnstileBox)
+    this.turnstile.prepare()
     this.start()
+  },
+  beforeUnmount() {
+    if (this.turnstile) this.turnstile.destroy()
   },
   methods: {
     statusLabel(i) {
@@ -158,7 +167,14 @@ export default {
         await this.paintStep(1)
         const body = { wallet_name: DEFAULT_WALLET_NAME }
         if (identityToken) body.identity_token = identityToken
-        const res = await quickRegister(body, { silent: true })
+        // Turnstile: wait at most ~8s; no token → send without the header (backend decides)
+        const tsToken = this.turnstile ? await this.turnstile.getToken() : ''
+        let res
+        try {
+          res = await quickRegister(body, { silent: true, headers: turnstileHeaders(tsToken) })
+        } finally {
+          if (tsToken && this.turnstile) this.turnstile.reset()
+        }
         if (!res || !res.ok) {
           throw new Error((res && res.error && res.error.message) || (this.isEn ? 'Register failed' : '注册失败'))
         }
@@ -347,6 +363,14 @@ export default {
   .is-failed .create-progress__step-label,
   .is-failed .create-progress__step-status {
     color: #fa5151;
+  }
+  &__turnstile {
+    display: flex;
+    justify-content: center;
+    margin-top: 32px;
+    &:empty {
+      display: none;
+    }
   }
   &__error {
     margin-top: 48px;

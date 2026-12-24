@@ -38,6 +38,8 @@
           <van-loading v-if="busy === 'wallet'" size="20" color="#fff" />
           <template v-else>{{ $t('auth.connectWallet') }}</template>
         </button>
+        <!-- Turnstile 注册人机验证：平时不可见，可疑时在这里出现勾选框 -->
+        <div ref="turnstileBox" class="page-login__turnstile"></div>
         <p class="page-login__legal">
           {{ $t('auth.legalPrefix') }}<button class="page-login__legal-link" type="button" @click="openLegal('terms')">{{ $t('auth.userAgreement') }}</button>{{ $t('auth.legalAnd') }}<button class="page-login__legal-link" type="button" @click="openLegal('privacy')">{{ $t('auth.privacyPolicy') }}</button>
         </p>
@@ -499,6 +501,7 @@ import {
   sendVerifyCode
 } from '@/api/auth'
 import { isCaptchaCancelled, verifyCaptcha } from '@/utils/captcha'
+import { createTurnstile, turnstileHeaders } from '@/utils/turnstile'
 import { saveLoginRedirect, takeLoginRedirect } from '@/utils/loginRedirect'
 import { getToken } from '@/utils/request'
 import brandMark from '@/assets/images/auth/brand_mark.svg'
@@ -668,8 +671,19 @@ export default {
       this.$router.replace(target)
     }
   },
+  watch: {
+    step(v) {
+      // the welcome footer (and its Turnstile box) is re-created when coming back from the email step
+      if (v === 'welcome' && this.turnstile) this.$nextTick(() => this.turnstile.prepare())
+    }
+  },
+  mounted() {
+    this.turnstile = createTurnstile(() => this.$refs.turnstileBox)
+    this.turnstile.prepare()
+  },
   beforeUnmount() {
     clearInterval(this.timer)
+    if (this.turnstile) this.turnstile.destroy()
   },
   methods: {
     tr(key) {
@@ -756,7 +770,14 @@ export default {
         // Wallet login skips slider captcha, matching the current Flutter flow.
         const data = { chain, address, message, signature, wallet_name: DEFAULT_WALLET_NAME }
         if (productName) data.external_wallet = productName
-        const res = await request({ url: '/user/register/wallet', method: 'POST', data, silent: true })
+        // Turnstile: wait at most ~8s; no token → send without the header (backend decides)
+        const tsToken = this.turnstile ? await this.turnstile.getToken() : ''
+        let res
+        try {
+          res = await request({ url: '/user/register/wallet', method: 'POST', data, headers: turnstileHeaders(tsToken), silent: true })
+        } finally {
+          if (tsToken && this.turnstile) this.turnstile.reset()
+        }
         if (res && res.ok && res.data && res.data.token) {
           setToken(res.data.token)
           return this.onLoggedIn()
@@ -1283,6 +1304,13 @@ export default {
     }
     &:disabled {
       opacity: 0.5;
+    }
+  }
+  &__turnstile {
+    display: flex;
+    justify-content: center;
+    &:empty {
+      display: none;
     }
   }
   &__legal {
