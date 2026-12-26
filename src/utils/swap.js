@@ -85,7 +85,8 @@ export function isSwapResultUnknown(e) {
   if (!status) return true
   const err = (e.response.data && e.response.data.error) || null
   if (!err) return status < 400 || status >= 500
-  if (err.reason === 'general.query_error') return true
+  // 后端说这笔还在处理：旧版 general.query_error，新版 409 swap.in_progress
+  if (err.reason === 'general.query_error' || err.reason === 'swap.in_progress') return true
   if (status < 500) return false
   if (err.reason !== 'swap.transaction_failed') return true
   return (err.metadata && err.metadata.error_code) === 'send_failed'

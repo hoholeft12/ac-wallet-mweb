@@ -37,6 +37,7 @@ for (const [name, res] of [
   ['超时没有响应', { status: 0 }],
   ['网关 504 没有 JSON', { status: 504, data: '<html>' }],
   ['后端说还在处理', fail(500, 'general.query_error', { message: 'swap is being processed, please check swap history' })],
+  ['后端 409 说这笔正在处理', fail(409, 'swap.in_progress', { message: '这笔兑换正在处理' })],
   ['广播报错但可能已上链', fail(500, 'swap.transaction_failed', { metadata: { error_code: 'send_failed' } })]
 ]) {
   test(`${name}：不报失败，清掉金额，带去兑换记录`, async () => {
