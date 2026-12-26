@@ -98,7 +98,7 @@ import { executeSwap, getSwapTokens, previewSwap } from '@/api/swap'
 import { formatAmount, formatNumber } from '@/utils/format'
 import { goLogin } from '@/utils/loginRedirect'
 import { getToken, responseError } from '@/utils/request'
-import { sanitizeAmount } from '@/utils/trade'
+import { sanitizeAmount, verifyErrorText } from '@/utils/trade'
 import { flattenBalanceBook, flattenWallets } from '@/utils/transferAssets'
 import {
   fromRawAmount,
@@ -475,7 +475,8 @@ export default {
         if (this.$route.path === '/trade') this.$router.push({ path: '/history', query: { type: 'swap' } })
         return
       }
-      showToast(swapErrorText(responseError(e), this.isEn) || this.$t('trade.orderFailed'))
+      const err = responseError(e)
+      showToast(swapErrorText(err, this.isEn) || verifyErrorText(err, this.isEn) || this.$t('trade.orderFailed'))
       // 明确没提交：关掉确认框重新询价，用户看过新报价再确认
       this.confirmOpen = false
       this.scheduleQuote(true)

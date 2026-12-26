@@ -73,6 +73,13 @@ test('余额不够付网络费：显示后端给的中文，不带节点原始�
   vm.clearTimers()
 })
 
+test('要安全密码而被拒：说明原因，不是笼统的下单失败', async () => {
+  const { vm } = await confirming(() => fail(400, 'account.security_password_required'))
+  await vm.execute()
+  assert.equal(toasts.at(-1), '请输入安全密码')
+  vm.clearTimers()
+})
+
 test('询价被拒按原因提示，认不出的才用兜底文案', async () => {
   for (const [res, want] of [
     [fail(400, 'swap.no_route_available'), '暂无流动性'],
