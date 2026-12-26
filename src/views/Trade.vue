@@ -1205,9 +1205,15 @@ export default {
         // fallback defaults
       }
     },
+    // 切换代币后，上一个币的慢响应不能再写进来：现价会跟着错，确认框和预估都按错的价格算
+    isCurrentPair(chain, address) {
+      return chain === this.chain && address === this.address
+    },
     async loadDetail(quiet = false) {
+      const { chain, address } = this
       try {
-        const res = await getTokenDetail(this.chain, this.address, { silent: true })
+        const res = await getTokenDetail(chain, address, { silent: true })
+        if (!this.isCurrentPair(chain, address)) return
         if (res && res.ok && res.data) {
           this.detail = res.data
           // left the page while loading: subscribing now would leak the topics (and keep the WS open)
@@ -1216,18 +1222,20 @@ export default {
           this.subWs()
         }
       } catch (e) {
-        if (!quiet) this.detail = null
+        if (!quiet && this.isCurrentPair(chain, address)) this.detail = null
       }
     },
     async loadTape(quiet = false) {
+      const { chain, address } = this
       if (!quiet) this.tapeLoading = true
       try {
         const res = await getTokenTransactions(
-          this.chain,
-          this.address,
+          chain,
+          address,
           { method: 'token', limit: TAPE_ROWS_MAX },
           { silent: true }
         )
+        if (!this.isCurrentPair(chain, address)) return
         const list = (res && res.ok && ((res.data && res.data.list) || (Array.isArray(res.data) ? res.data : []))) || []
         // models.UniversalTransaction: tx_hash + log_index unique, tx_type Buy/Sell, base_token_usd_price, usd_amount
         this.tape = list.slice(0, TAPE_ROWS_MAX).map((tx) => ({
@@ -1238,9 +1246,9 @@ export default {
         }))
         this.$nextTick(() => this.syncTapeHeight())
       } catch (e) {
-        if (!quiet) this.tape = []
+        if (!quiet && this.isCurrentPair(chain, address)) this.tape = []
       } finally {
-        this.tapeLoading = false
+        if (this.isCurrentPair(chain, address)) this.tapeLoading = false
       }
     },
     async loadGas() {
@@ -1270,7 +1278,9 @@ export default {
         this.wallets = wallets
         if (chain !== this.chain) return
         const from = walletFor(wallets, chain)
-        this.tradeSetting = await loadTradeSetting(chain, from)
+        const setting = await loadTradeSetting(chain, from)
+        if (chain !== this.chain) return
+        this.tradeSetting = setting
         if (res && res.ok && res.data) {
           this.balances = indexBalances(res.data, chain, from)
           this.balancesFailed = false

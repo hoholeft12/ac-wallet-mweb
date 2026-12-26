@@ -9,6 +9,30 @@ const W = '0x3333333333333333333333333333333333333333'
 const row = (id, trade_type, extra = {}) => ({ id, name: 'Preset-1', chain: 'bsc', address: W, trade_type, slippage_bps: 0, auto_slippage_bps: true, mev: false, slots: [], updated_at: '2026-12-01T00:00:00Z', ...extra })
 const useRows = (list) => setBackend((c) => (c.url === '/trade/setting' ? ok({ total: list.length, list }) : ok({ list: [] })))
 
+test('切换代币后，上一个币的慢响应不写进来（17-03）', async () => {
+  let releaseA
+  const slowA = new Promise((r) => (releaseA = r))
+  setBackend(async (c) => {
+    const isA = JSON.stringify([c.url, c.params]).includes('0xaaa')
+    if (isA) await slowA
+    const name = isA ? 'A' : 'B'
+    if (/transactions/.test(c.url)) return ok({ list: [{ tx_hash: name, log_index: 0, tx_type: 'Buy', base_token_usd_price: '1', usd_amount: '1' }] })
+    return ok({ symbol: name, last_price_usd: isA ? '100' : '1' })
+  })
+  const { vm } = mount(Trade)
+  vm.subWs = () => {}
+  Object.assign(vm, { chain: 'bsc', address: '0xaaa' })
+  const a = [vm.loadDetail(), vm.loadTape()]
+  vm.address = '0xbbb'
+  await Promise.all([vm.loadDetail(), vm.loadTape()])
+  releaseA()
+  await Promise.all(a)
+  assert.equal(vm.currentPrice, '1')
+  assert.equal(vm.token.symbol, 'B')
+  assert.match(vm.tape[0].key, /^B/)
+  assert.equal(vm.tapeLoading, false)
+})
+
 test('卖出用卖出预设的滑点，买入用买入的（16-07）', async () => {
   useRows([row(2, 'SELL_MARKET', { slippage_bps: 100, auto_slippage_bps: false, mev: true }), row(1, 'BUY_MARKET', { slippage_bps: 1500, auto_slippage_bps: false })])
   const setting = await loadTradeSetting('bsc', W)
