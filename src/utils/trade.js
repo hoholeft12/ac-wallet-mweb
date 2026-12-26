@@ -570,6 +570,25 @@ export function isSecurityPasswordFailure(err) {
   return reason.includes('security_password') && !reason.includes('required')
 }
 
+/** 该弹（或重弹）安全密码框的错误：需要验证，或密码输错。被锁、没设密码再输也没用，不算 */
+export function shouldAskSecurityPassword(err) {
+  return isSecurityStepUp(err) || String((err && err.reason) || '') === 'account.wrong_security_password'
+}
+
+/** 安全密码 / 谷歌验证码类错误的说明。后端这类错误多数只有 reason 没有 message；不是这类返回空串 */
+export function verifyErrorText(err, isEn) {
+  const text = {
+    'account.security_password_required': ['请输入安全密码', 'Enter your security password'],
+    'account.wrong_security_password': ['安全密码错误', 'Security password incorrect'],
+    'account.security_password_locked': ['安全密码错误次数过多，请稍后再试', 'Too many wrong security passwords. Try again later.'],
+    'account.security_password_not_set': ['请先设置安全密码', 'Set a security password first'],
+    'account.2fa_required': ['请输入谷歌验证码', 'Enter the Google Authenticator code'],
+    'account.wrong_2fa': ['谷歌验证码错误，请重新输入', 'Incorrect Google Authenticator code'],
+    'account.2fa_not_set': ['请先绑定谷歌验证器', 'Link Google Authenticator first']
+  }[String((err && err.reason) || '')]
+  return text ? text[isEn ? 1 : 0] : ''
+}
+
 export function quoteOutDecimals({ isBuy, pairDecimals, receiveDecimals, quoteDecimals }) {
   if (isBuy) return pairDecimals > 0 ? pairDecimals : quoteDecimals > 0 ? quoteDecimals : 18
   if (receiveDecimals > 0) return receiveDecimals

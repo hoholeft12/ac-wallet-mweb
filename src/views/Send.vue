@@ -186,11 +186,11 @@ import { showConfirmDialog, showToast } from 'vant'
 import SecurityPasswordSheet from '@/components/common/SecurityPasswordSheet.vue'
 import { getBalances, getWallets } from '@/api/assets'
 import { createTransfer } from '@/api/transfer'
-import { getToken } from '@/utils/request'
+import { getToken, responseError } from '@/utils/request'
 import { chainIcon, chainLabel } from '@/utils/chain'
 import { formatAssetUsd, shortAddress } from '@/utils/format'
 import { buildTransferAssets, matchTransferToken } from '@/utils/transferAssets'
-import { displayAmount, sanitizeAmount, ZERO_ADDRESS } from '@/utils/trade'
+import { displayAmount, sanitizeAmount, shouldAskSecurityPassword, verifyErrorText, ZERO_ADDRESS } from '@/utils/trade'
 import placeholder from '@/assets/images/home/token_placeholder_dark.svg'
 
 const EVM_ADDR_RE = /^0x[0-9a-fA-F]{40}$/
@@ -202,28 +202,10 @@ const num = (v) => {
   return isNaN(n) ? 0 : n
 }
 
-function isSecurityPasswordError(resOrErr) {
-  if (!resOrErr) return false
-  const status = resOrErr.response && resOrErr.response.status
-  if (status === 428) return true
-  const body = (resOrErr.response && resOrErr.response.data) || resOrErr
-  const errObj = body && body.error
-  const code = String((errObj && errObj.code) || '').toLowerCase()
-  const msg = String((errObj && errObj.message) || resOrErr.message || '').toLowerCase()
-  return (
-    code === '428' ||
-    code.includes('security_password') ||
-    code.includes('security_ticket') ||
-    code.includes('password_required') ||
-    msg.includes('security_password') ||
-    msg.includes('security password') ||
-    msg.includes('安全密码')
-  )
-}
-
-function extractErrorMsg(resOrErr, fallback) {
-  const body = (resOrErr && resOrErr.response && resOrErr.response.data) || resOrErr
-  return (body && body.error && body.error.message) || (resOrErr && resOrErr.message) || fallback
+function extractErrorMsg(err, fallback, isEn) {
+  const body = responseError(err)
+  if (body) return verifyErrorText(body, isEn) || body.message || fallback
+  return (err && err.message) || fallback
 }
 
 export default {
@@ -247,6 +229,9 @@ export default {
     }
   },
   computed: {
+    isEn() {
+      return this.$i18n.locale === 'en'
+    },
     canSubmit() {
       return !!this.selectedToken && !!this.toAddress && num(this.amount) > 0
     },
@@ -419,22 +404,24 @@ export default {
           this.load()
           return
         }
-        if (isSecurityPasswordError(res)) {
-          this.pendingPayload = payload
-          this.showSecurityPwd = true
-          return
-        }
-        showToast(extractErrorMsg(res, this.$t('assets.sendFailed')))
+        this.onTransferError({ response: { data: res } }, payload)
       } catch (err) {
-        if (isSecurityPasswordError(err)) {
-          this.pendingPayload = payload
-          this.showSecurityPwd = true
-          return
-        }
-        showToast(extractErrorMsg(err, this.$t('assets.sendFailed')))
+        this.onTransferError(err, payload)
       } finally {
         this.submitting = false
       }
+    },
+
+    onTransferError(err, payload) {
+      const body = responseError(err)
+      if (shouldAskSecurityPassword(body)) {
+        // 第一次要求验证直接弹框；带着密码还被拒，再说明原因
+        if (payload.security_password) showToast(verifyErrorText(body, this.isEn))
+        this.pendingPayload = payload
+        this.showSecurityPwd = true
+        return
+      }
+      showToast(extractErrorMsg(err, this.$t('assets.sendFailed'), this.isEn))
     },
 
     onSecurityPwdConfirm(pwd) {
