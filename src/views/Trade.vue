@@ -435,6 +435,7 @@ import {
   recordGasFromError,
   recordGasReserve,
   resolveOrderPreset,
+  settingForSide,
   sanitizeAmount,
   sellSlotPercent,
   spendableAfterGas,
@@ -674,13 +675,16 @@ export default {
     feeBps() {
       return this.quote && has(this.quote.platform_fee_bps) ? Number(this.quote.platform_fee_bps) : platformFeeBps(this.chain)
     },
+    sideSetting() {
+      return settingForSide(this.tradeSetting, this.isBuy)
+    },
     slippageBps() {
-      if (this.tradeSetting && this.tradeSetting.slippageBps > 0) return this.tradeSetting.slippageBps
+      if (this.sideSetting && this.sideSetting.slippageBps > 0) return this.sideSetting.slippageBps
       if (this.customSlippageBps) return this.customSlippageBps
       return this.quote && has(this.quote.slippage_bps) ? Number(this.quote.slippage_bps) : DEFAULT_SLIPPAGE_BPS
     },
     slippageText() {
-      if (this.tradeSetting && this.tradeSetting.autoSlippage) return this.isEn ? 'Auto' : '自动'
+      if (this.sideSetting && this.sideSetting.autoSlippage) return this.isEn ? 'Auto' : '自动'
       return `${this.slippageBps / 100}%`
     },
     feeText() {
@@ -800,7 +804,7 @@ export default {
       return String(this.chain || '').toLowerCase() !== 'anubis'
     },
     mevOn() {
-      return this.tradeSetting ? !!this.tradeSetting.mev : true
+      return this.sideSetting ? !!this.sideSetting.mev : true
     },
     gasFeeText() {
       const gas = this.gasEstimate
@@ -814,7 +818,7 @@ export default {
         if (v === undefined || v === null || v === '') return ''
         return typeof v === 'object' ? String(v.value ?? '') : String(v)
       }
-      const setting = this.tradeSetting || {}
+      const setting = this.sideSetting || {}
       const tier = [0, 1, 2].includes(Number(setting.priorityFee)) ? Number(setting.priorityFee) : 0
       const mev = setting.mev === undefined ? true : !!setting.mev
       const jito = chain === 'solana' && mev
@@ -1431,8 +1435,8 @@ export default {
           token_out: this.outAsset.address,
           amount_in: amountIn
         }
-        if (this.tradeSetting && this.tradeSetting.slippageBps > 0) params.slippage_bps = this.tradeSetting.slippageBps
-        if (this.tradeSetting) params.priority_fee = this.tradeSetting.priorityFee
+        if (this.sideSetting && this.sideSetting.slippageBps > 0) params.slippage_bps = this.sideSetting.slippageBps
+        if (this.sideSetting) params.priority_fee = this.sideSetting.priorityFee
         if (this.presetName) params.preset = this.presetName
         const res = await getTradeQuote(params, { silent: true })
         if (seq !== this.quoteSeq) return false
@@ -1599,7 +1603,7 @@ export default {
           sell_all: this.sellAll
         }
         if (this.presetName) payload.preset = this.presetName
-        const slip = visibleSlippageBps(this.tradeSetting)
+        const slip = visibleSlippageBps(this.sideSetting)
         if (slip != null) payload.slippage_bps = slip
         if (isLimit) {
           payload.condition = limitOrderCondition(this.limitPrice, this.currentPrice || this.limitPrice)

@@ -234,6 +234,7 @@ import {
   recordGasFromError,
   recordGasReserve,
   resolveOrderPreset,
+  settingForSide,
   sanitizeAmount,
   sellSlotPercent,
   spendableAfterGas,
@@ -396,8 +397,11 @@ export default {
     feeBps() {
       return this.quote && has(this.quote.platform_fee_bps) ? Number(this.quote.platform_fee_bps) : platformFeeBps(this.chain)
     },
+    sideSetting() {
+      return settingForSide(this.tradeSetting, this.isBuy)
+    },
     presetSlippageBps() {
-      if (this.tradeSetting && this.tradeSetting.slippageBps > 0) return this.tradeSetting.slippageBps
+      if (this.sideSetting && this.sideSetting.slippageBps > 0) return this.sideSetting.slippageBps
       const s = Number(this.preset && this.preset.slippage)
       return s > 0 ? Math.round(s * 100) : DEFAULT_SLIPPAGE_BPS
     },
@@ -420,11 +424,11 @@ export default {
       return (this.tradeSetting && this.tradeSetting.name) || 'P1'
     },
     mevOn() {
-      if (this.tradeSetting) return !!this.tradeSetting.mev
+      if (this.sideSetting) return !!this.sideSetting.mev
       return !!(this.preset && this.preset.mev)
     },
     priorityLabel() {
-      const fee = this.tradeSetting ? this.tradeSetting.priorityFee : this.preset && this.preset.priorityFee
+      const fee = this.sideSetting ? this.sideSetting.priorityFee : this.preset && this.preset.priorityFee
       if (Number(fee) === 1) return this.isEn ? 'Fast' : '快速'
       if (Number(fee) === 2) return this.isEn ? 'Turbo' : '极速'
       return this.isEn ? 'Standard' : '标准'
@@ -439,7 +443,7 @@ export default {
       return walletFor(Array.isArray(this.wallets) ? this.wallets : [], this.chain) || ''
     },
     slippageText() {
-      if (this.tradeSetting && this.tradeSetting.autoSlippage) return this.isEn ? 'Auto' : '自动'
+      if (this.sideSetting && this.sideSetting.autoSlippage) return this.isEn ? 'Auto' : '自动'
       return `${this.slippageBps / 100}%`
     },
     feeText() {
@@ -528,7 +532,7 @@ export default {
         if (v === undefined || v === null || v === '') return ''
         return typeof v === 'object' ? String(v.value ?? '') : String(v)
       }
-      const setting = this.tradeSetting || {}
+      const setting = this.sideSetting || {}
       const tier = [0, 1, 2].includes(Number(setting.priorityFee)) ? Number(setting.priorityFee) : 0
       const mev = setting.mev === undefined ? true : !!setting.mev
       const jito = chain === 'solana' && mev
@@ -783,9 +787,10 @@ export default {
             showToast(this.isEn ? 'No wallet available' : '暂无可用钱包')
             return
           }
-          const setting = this.tradeSetting || {}
+          // 整行一起保存：滑点等带这个方向自己的，不把买入的滑点写进卖出预设
+          const setting = this.sideSetting || {}
           const body = {
-            name: setting.name || 'P1',
+            name: setting.name || (this.tradeSetting && this.tradeSetting.name) || 'P1',
             slippage_bps: setting.slippageBps || DEFAULT_SLIPPAGE_BPS,
             auto_slippage_bps: !!setting.autoSlippage,
             mev: !!setting.mev,
@@ -908,7 +913,7 @@ export default {
           token_out: this.outAsset.address,
           amount_in: amountIn,
           slippage_bps: this.presetSlippageBps,
-          priority_fee: this.tradeSetting ? this.tradeSetting.priorityFee : (this.preset ? this.preset.priorityFee : 0)
+          priority_fee: this.sideSetting ? this.sideSetting.priorityFee : (this.preset ? this.preset.priorityFee : 0)
         }
         if (this.presetName) params.preset = this.presetName
         const res = await getTradeQuote(params, { silent: true })
@@ -1034,7 +1039,7 @@ export default {
           sell_all: this.sellAll
         }
         if (this.presetName) payload.preset = this.presetName
-        const slip = visibleSlippageBps(this.tradeSetting)
+        const slip = visibleSlippageBps(this.sideSetting)
         if (slip != null) payload.slippage_bps = slip
         else if (!this.tradeSetting && this.presetSlippageBps) payload.slippage_bps = this.presetSlippageBps
         const follow = buildFollowUpOrders({

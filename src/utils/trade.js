@@ -404,7 +404,8 @@ export function snapshotSetting(item) {
 export async function loadTradeSetting(chain, address) {
   if (!getToken() || !address) return null
   try {
-    const res = await getTradeSettings({ address, offset: 0, limit: 20 }, { silent: true })
+    // EVM 几条链共用一个地址，每条链买卖各一行起，20 行装不下
+    const res = await getTradeSettings({ address, offset: 0, limit: 100 }, { silent: true })
     const list = (res && res.ok && res.data && res.data.list) || []
     const c = String(chain || '').toLowerCase()
     const same = list.filter((it) => it && String(it.chain || '').toLowerCase() === c)
@@ -414,11 +415,36 @@ export async function loadTradeSetting(chain, address) {
     const item = pool.find((it) => !isSell(it)) || pool[0] || null
     const sell = pool.find((it) => isSell(it))
     const snap = snapshotSetting(item)
-    if (snap) snap.sellSlots = sell && Array.isArray(sell.slots) ? sell.slots.map((s) => String(s)) : []
+    if (snap) {
+      snap.sellSlots = sell && Array.isArray(sell.slots) ? sell.slots.map((s) => String(s)) : []
+      // 买卖各有自己的一行；同名多行时和后端 preferTradeSetting 取同一行：较新的优先，自定义滑点优先于自动
+      const name = orderPresetName(item.name) || item.name
+      const pick = (side) =>
+        snapshotSetting(
+          pool
+            .filter((it) => isSell(it) === side && (orderPresetName(it.name) || it.name) === name)
+            .sort(
+              (a, b) =>
+                (Date.parse(b.updated_at) || 0) - (Date.parse(a.updated_at) || 0) ||
+                Number(Boolean(a.auto_slippage_bps)) - Number(Boolean(b.auto_slippage_bps))
+            )[0]
+        )
+      snap.buy = pick(false)
+      snap.sell = pick(true)
+    }
     return snap
   } catch (e) {
     return null
   }
+}
+
+/**
+ * 这个方向下单用的滑点 / 网络费 / 防夹设置。没有这个方向的预设时用后端的默认（自动滑点），
+ * 不拿另一个方向的顶替：下单带了 slippage_bps 后端就按它执行。没登录或没取到预设返回 null。
+ */
+export function settingForSide(setting, isBuy) {
+  if (!setting) return null
+  return (isBuy ? setting.buy : setting.sell) || snapshotSetting({ auto_slippage_bps: true })
 }
 
 export function resolveOrderPreset(setting) {
