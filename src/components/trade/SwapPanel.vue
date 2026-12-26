@@ -97,7 +97,7 @@ import { getBalances, getWallets } from '@/api/assets'
 import { executeSwap, getSwapTokens, previewSwap } from '@/api/swap'
 import { formatAmount, formatNumber } from '@/utils/format'
 import { goLogin } from '@/utils/loginRedirect'
-import { getToken } from '@/utils/request'
+import { getToken, responseError } from '@/utils/request'
 import { sanitizeAmount } from '@/utils/trade'
 import { flattenBalanceBook, flattenWallets } from '@/utils/transferAssets'
 import {
@@ -105,7 +105,11 @@ import {
   loadAllSwapTokens,
   previewTokenAddress,
   balanceKey,
+  isSwapResultUnknown,
   isWrappedSol,
+  normalizeSwapStatus,
+  swapErrorText,
+  swapStatusLabel,
   toRawAmount,
   tokenKey
 } from '@/utils/swap'
@@ -263,7 +267,8 @@ export default {
     this.loggedIn = !!getToken()
     if (!this.catalog.length) this.bootstrap()
     else if (this.loggedIn) this.reloadBalances()
-    if (this.quote && !this.refreshTimer) this.refreshTimer = setInterval(() => this.fetchQuote(), QUOTE_REFRESH_MS)
+    // 离开期间报价停了刷新，预览只留 30 秒，回来先重新询价
+    if (this.amount && !this.executing) this.scheduleQuote(true)
   },
   deactivated() {
     this.clearTimers()
@@ -396,23 +401,13 @@ export default {
       } catch (e) {
         if (seq !== this.quoteSeq) return
         this.quote = null
-        this.quoteError = this.$t('trade.quoteFailed')
+        this.quoteError = this.mapQuoteError(responseError(e))
       } finally {
         if (seq === this.quoteSeq) this.quoting = false
       }
     },
     mapQuoteError(err) {
-      const code = err && err.code
-      if (code === 'swap.no_route_available' || code === 'swap.no_bridge_available') {
-        return this.isEn ? 'No liquidity' : '暂无流动性'
-      }
-      if (code === 'swap.token_unsupported' || code === 'swap.invalid_token_decimals') {
-        return this.isEn ? 'Token not supported' : '暂不支持该代币兑换'
-      }
-      if (code === 'swap.amount_too_small' || code === 'swap.amount_too_large' || code === 'swap.amount_out_of_range') {
-        return (err && err.message) || (this.isEn ? 'Amount out of range' : '金额超出范围')
-      }
-      return (err && err.message) || this.$t('trade.quoteFailed')
+      return swapErrorText(err, this.isEn) || this.$t('trade.quoteFailed')
     },
     onSubmit() {
       this.loggedIn = !!getToken()
@@ -433,34 +428,57 @@ export default {
       this.confirmOpen = true
     },
     async execute() {
-      if (!this.quote || !this.quote.preview_id) return
+      if (this.executing) return
+      if (!this.quote || !this.quote.preview_id) {
+        showToast(this.quoteError || this.$t('trade.quoteFailed'))
+        return
+      }
+      // 提交的就是确认框里显示的这份报价，不再换新的：后端按 preview_id 去重，换了就会当成另一笔。
+      // 提交期间停掉定时询价、作废在途的询价。
+      const previewId = this.quote.preview_id
       this.executing = true
+      this.clearTimers()
+      this.quoteSeq += 1
+      this.quoting = false
       try {
-        // refresh quote once before submit so preview_id is fresh
-        await this.fetchQuote()
-        if (!this.quote || !this.quote.preview_id) {
-          showToast(this.$t('trade.quoteFailed'))
-          return
-        }
-        const res = await executeSwap(
-          { preview_id: this.quote.preview_id, max_slippage: '1.0' },
-          { silent: true }
-        )
+        const res = await executeSwap({ preview_id: previewId, max_slippage: '1.0' }, { silent: true })
         if (res && res.ok) {
-          showToast(this.isEn ? 'Swap submitted' : '兑换已提交')
-          this.amount = ''
-          this.quote = null
-          this.confirmOpen = false
-          this.reloadBalances()
-          this.$emit('submitted', res.data)
+          const failed = normalizeSwapStatus(res.data && res.data.status) === 'failed'
+          showToast(failed ? swapStatusLabel('failed', this.isEn) : this.isEn ? 'Swap submitted' : '兑换已提交')
+          this.closeSubmitted(res.data)
         } else {
-          showToast((res && res.error && res.error.message) || this.$t('trade.orderFailed'))
+          this.onExecuteError({ response: { status: 200, data: res } })
         }
       } catch (e) {
-        showToast(this.$t('common.networkError'))
+        this.onExecuteError(e)
       } finally {
         this.executing = false
       }
+    },
+    closeSubmitted(data) {
+      this.amount = ''
+      this.quote = null
+      this.confirmOpen = false
+      this.reloadBalances()
+      this.$emit('submitted', data)
+    },
+    onExecuteError(e) {
+      if (isSwapResultUnknown(e)) {
+        // 结果不明不报失败，也不留着金额让用户再点一次：带到兑换记录里看这一笔
+        showToast({
+          message: this.isEn
+            ? 'The swap may already have been submitted. Check your records before trying again.'
+            : '兑换可能已经提交，请先在记录里确认结果，不要重复提交',
+          duration: 4000
+        })
+        this.closeSubmitted()
+        if (this.$route.path === '/trade') this.$router.push({ path: '/history', query: { type: 'swap' } })
+        return
+      }
+      showToast(swapErrorText(responseError(e), this.isEn) || this.$t('trade.orderFailed'))
+      // 明确没提交：关掉确认框重新询价，用户看过新报价再确认
+      this.confirmOpen = false
+      this.scheduleQuote(true)
     }
   }
 }

@@ -76,6 +76,53 @@ export function swapStatusLabel(status, isEn) {
   )
 }
 
+/**
+ * 执行闪兑抛错后，兑换是不是可能已经提交：没收到响应（超时、断网）、网关或后端 5xx、后端说还在处理。
+ * 只有后端明确说没发出去才算失败。send_failed 是广播报错，节点可能已经收下，也按结果不明处理。
+ */
+export function isSwapResultUnknown(e) {
+  const status = Number(e && e.response && e.response.status)
+  if (!status) return true
+  const err = (e.response.data && e.response.data.error) || null
+  if (!err) return status < 400 || status >= 500
+  if (err.reason === 'general.query_error') return true
+  if (status < 500) return false
+  if (err.reason !== 'swap.transaction_failed') return true
+  return (err.metadata && err.metadata.error_code) === 'send_failed'
+}
+
+/** 闪兑询价 / 执行被拒的原因。后端按 error.reason 区分；认不出的返回空串，由调用方给兜底文案 */
+export function swapErrorText(err, isEn) {
+  const reason = String((err && err.reason) || '')
+  if (reason === 'swap.no_route_available' || reason === 'swap.no_bridge_available') {
+    return isEn ? 'No liquidity' : '暂无流动性'
+  }
+  if (/^swap\.(token_unsupported|invalid_token_decimals|same_token|unsupported_.*)$/.test(reason)) {
+    return isEn ? 'Token not supported' : '暂不支持该代币兑换'
+  }
+  if (reason === 'swap.amount_out_of_range' || reason === 'swap.invalid_amount') {
+    return isEn ? 'Amount out of range' : '金额超出范围'
+  }
+  if (reason === 'swap.quote_expired') {
+    return isEn ? 'Quote expired, please confirm again' : '报价已过期，请重新确认'
+  }
+  if (reason === 'trade.insufficient_balance') return isEn ? 'Insufficient balance' : '余额不足'
+  if (reason === 'trade.insufficient_gas') return isEn ? 'Not enough to cover the network fee' : '余额不足以支付网络费'
+  if (reason === 'general.too_many_request') {
+    return isEn ? 'Too many requests. Please try again later.' : '请求过于频繁，请稍后重试'
+  }
+  if (reason === 'general.unauthorized') return isEn ? 'Session expired, please sign in again' : '登录已失效，请重新登录'
+  if (reason === 'swap.transaction_failed') {
+    // 后端给的是可以直接展示的中文；「：」后面是节点原始报错，不给用户看
+    const message = String((err && err.message) || '').split('：')[0]
+    if (!isEn) return message
+    return message.includes('余额不足')
+      ? 'Insufficient balance for the amount or network fee. No funds were moved.'
+      : 'The swap was not sent. No funds were moved.'
+  }
+  return ''
+}
+
 export function isTerminalSwapStatus(status) {
   return ['success', 'failed', 'timeout'].includes(normalizeSwapStatus(status))
 }

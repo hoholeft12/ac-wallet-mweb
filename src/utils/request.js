@@ -106,9 +106,12 @@ service.interceptors.response.use(
   }
 )
 
+/** 从抛出的请求错误里取后端返回的 { reason, message, metadata }；没收到响应（超时、断网）或响应不是我们的格式时返回 null */
+export const responseError = (e) => (e && e.response && e.response.data && e.response.data.error) || null
+
 /**
- * request({ url, method, params, data, headers, silent })
+ * request({ url, method, params, data, headers, silent, timeout })
  */
-export default ({ url, method = 'GET', params, data, headers, silent, plain }) => {
-  return service({ url, method, params, data, headers, silent, plain })
+export default ({ url, method = 'GET', params, data, headers, silent, plain, timeout }) => {
+  return service({ url, method, params, data, headers, silent, plain, timeout })
 }

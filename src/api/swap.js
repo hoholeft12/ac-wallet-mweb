@@ -11,9 +11,12 @@ export const getSwapTokens = (params, config = {}) =>
 export const previewSwap = (params, config = {}) =>
   request({ url: '/swap/preview', method: 'GET', params, ...config })
 
-/** 提交闪兑。body: { preview_id, max_slippage?, bridge_selection? } */
+/**
+ * 提交闪兑。body: { preview_id, max_slippage?, bridge_selection? }
+ * 首次兑换的币后端要先等授权上链，15 秒不够，放宽到 60 秒（同 PC）；超时不代表没提交，见 isSwapResultUnknown。
+ */
 export const executeSwap = (data, config = {}) =>
-  request({ url: '/swap/execute', method: 'POST', data, ...config })
+  request({ url: '/swap/execute', method: 'POST', data, timeout: 60000, ...config })
 
 /** 闪兑记录列表。params: { page, page_size, status?, ... } */
 export const getSwapRecords = (params, config = {}) =>
