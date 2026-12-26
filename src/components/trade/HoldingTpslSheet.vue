@@ -60,7 +60,8 @@ import { showToast } from 'vant'
 import { createTradeOrder, ORDER_TYPE } from '@/api/trade'
 import { formatNumber, formatPrice } from '@/utils/format'
 import { holdingAvgBuy } from '@/utils/holdings'
-import { sanitizeAmount } from '@/utils/trade'
+import { responseError } from '@/utils/request'
+import { sanitizeAmount, verifyErrorText } from '@/utils/trade'
 import { expectOrder, orderIdFromResponse } from '@/utils/tradePush'
 
 const PERCENTS = [25, 50, 75, 100]
@@ -161,31 +162,53 @@ export default {
         sell_all: sellAll
       }
 
+      const legs = [
+        { field: 'tpPrice', price: tp, condition: 3, label: this.isEn ? 'Take-profit' : '止盈' },
+        { field: 'slPrice', price: sl, condition: 4, label: this.isEn ? 'Stop-loss' : '止损' }
+      ].filter((leg) => leg.price && leg.price !== '0')
+
       this.busy = true
-      try {
-        const jobs = []
-        if (tp && tp !== '0') {
-          jobs.push(createTradeOrder({ ...base, trigger_price: tp, condition: 3 }, { silent: true }))
+      const settled = await Promise.allSettled(
+        legs.map((leg) => createTradeOrder({ ...base, trigger_price: leg.price, condition: leg.condition }, { silent: true }))
+      )
+      this.busy = false
+
+      // 两张单各算各的：只有被后端明确拒绝的那张留着价格，再点一次只重发它
+      const messages = []
+      let accepted = 0
+      settled.forEach((r, i) => {
+        const leg = legs[i]
+        const res = r.status === 'fulfilled' ? r.value : null
+        if (res && res.ok) {
+          accepted += 1
+          this[leg.field] = ''
+          expectOrder(orderIdFromResponse(res.data))
+          messages.push(this.isEn ? `${leg.label} submitted` : `${leg.label}已提交`)
+          return
         }
-        if (sl && sl !== '0') {
-          jobs.push(createTradeOrder({ ...base, trigger_price: sl, condition: 4 }, { silent: true }))
+        const err = res ? res.error : responseError(r.reason)
+        if (!res && this.isUnknownResult(r.reason, err)) {
+          // 可能已经建单，重发会挂出两张
+          this[leg.field] = ''
+          expectOrder('')
+          messages.push(this.isEn ? `${leg.label} may have been submitted, check your orders` : `${leg.label}可能已提交，请先查看委托`)
+          return
         }
-        const results = await Promise.all(jobs)
-        const ok = results.every((r) => r && r.ok)
-        if (ok) {
-          results.forEach((r) => expectOrder(orderIdFromResponse(r && r.data)))
-          showToast(this.isEn ? 'Orders submitted' : '委托已提交')
-          this.$emit('done')
-          this.close()
-        } else {
-          const err = results.find((r) => !r || !r.ok)
-          showToast((err && err.error && err.error.message) || this.$t('trade.orderFailed'))
-        }
-      } catch (e) {
-        showToast(this.$t('common.networkError'))
-      } finally {
-        this.busy = false
+        const reason = verifyErrorText(err, this.isEn) || (err && err.message) || this.$t('trade.orderFailed')
+        messages.push(this.isEn ? `${leg.label}: ${reason}` : `${leg.label}：${reason}`)
+      })
+      if (accepted === legs.length) {
+        showToast(this.isEn ? 'Orders submitted' : '委托已提交')
+      } else {
+        showToast({ message: messages.join('\n'), duration: 4000 })
       }
+      if (accepted) this.$emit('done')
+      if (!this.tpPrice && !this.slPrice) this.close()
+    },
+    /** 没收到响应，或 5xx 又不是下单接口自己的错误：不知道单子建没建成 */
+    isUnknownResult(e, err) {
+      const status = Number(e && e.response && e.response.status)
+      return !status || (status >= 500 && !String((err && err.reason) || '').startsWith('trade.'))
     }
   }
 }
